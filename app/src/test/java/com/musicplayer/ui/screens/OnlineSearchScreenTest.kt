@@ -3,6 +3,7 @@ package com.musicplayer.ui.screens
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
@@ -16,7 +17,9 @@ import androidx.compose.ui.unit.Density
 import com.musicplayer.data.AppTheme
 import com.musicplayer.data.DownloadState
 import com.musicplayer.data.OnlineSearchState
+import com.musicplayer.data.OnlineAlbumSummary
 import com.musicplayer.data.OnlineSong
+import com.musicplayer.data.Song
 import com.musicplayer.ui.theme.LocalAppFontFamily
 import com.musicplayer.ui.theme.MusicPlayerTheme
 import org.junit.Assert.assertEquals
@@ -37,6 +40,7 @@ class OnlineSearchScreenTest {
     private var ui by mutableStateOf(OnlineSearchUiState())
     private var searchActive by mutableStateOf(true)
     private val searches = mutableListOf<String>()
+    private val openedAlbums = mutableListOf<String>()
     private val plays = mutableListOf<String>()
     private val downloads = mutableListOf<String>()
     private val cancelled = mutableListOf<String>()
@@ -51,10 +55,13 @@ class OnlineSearchScreenTest {
         savedUrls = setOf(first.downloadUrl),
     )
 
-    private fun show(initial: OnlineSearchUiState, light: Boolean = false, fontScale: Float = 1f) {
+    private fun show(
+        initial: OnlineSearchUiState, light: Boolean = false, fontScale: Float = 1f,
+        darkTheme: AppTheme = AppTheme.BLOOMEE,
+    ) {
         ui = initial
         compose.setContent {
-            MusicPlayerTheme(appTheme = if (light) AppTheme.LIGHT else AppTheme.BLOOMEE) {
+            MusicPlayerTheme(appTheme = if (light) AppTheme.LIGHT else darkTheme) {
                 // System font avoids network font-provider requests in deterministic tests.
                 MaterialTheme(typography = Typography()) {
                     CompositionLocalProvider(
@@ -68,6 +75,7 @@ class OnlineSearchScreenTest {
                                 ui = ui.copy(query = it, submittedQuery = it, result = OnlineSearchState.Loading)
                             },
                             onClearQuery = { ui = ui.copy(query = "", submittedQuery = "", result = OnlineSearchState.Idle) },
+                            onOpenAlbum = { openedAlbums += it.albumUrl },
                             onPlay = { plays += it.downloadUrl },
                             onDownload = { downloads += it.downloadUrl },
                             onCancelDownload = { cancelled += it },
@@ -167,6 +175,91 @@ class OnlineSearchScreenTest {
             assertEquals(listOf(second.downloadUrl), downloads)
             assertEquals(listOf(first.downloadUrl), cancelled)
         }
+    }
+
+    @Test fun localArtistSuggestionsRespectEditsAndExcludeHiddenTracks() {
+        fun song(id: Long, artist: String) = Song(id, "Трек", artist, "Альбом", 180000L,
+            Uri.parse("file:///music/$id.mp3"), null)
+        val cover = Uri.parse("content://media/album/2")
+        val artists = searchArtists(
+            listOf(song(1, "Спутник"), song(2, "Другое имя"), song(3, "  северный берег "),
+                song(4, "Скрытый").copy(isHidden = true), song(5, "<unknown>"), song(6, "  ")),
+            mapOf(2L to "Северный берег"), mapOf(2L to cover),
+        )
+        assertEquals(listOf(SearchArtist("Северный берег", cover), SearchArtist("Спутник", null)), artists)
+    }
+
+    @Test @Config(qualifiers = "w376dp-h835dp")
+    fun artistShortcutOnlySearchesAfterTap() {
+        show(OnlineSearchUiState(
+            artists = listOf("Линия горизонта", "Новая волна", "После полуночи", "По пути домой")
+                .map { SearchArtist(it, null) },
+            history = listOf("Спутник", "Тише города", "Северный берег", "Тёплый свет"),
+        ), darkTheme = AppTheme.NEON)
+        capture("phone-artists")
+        compose.runOnIdle { assertTrue(searches.isEmpty()) }
+        compose.onNodeWithText("Новая волна").performClick()
+        compose.runOnIdle { assertEquals(listOf("Новая волна"), searches) }
+    }
+
+    @Test fun editingResultsOffersMatchingLocalSuggestionsBeforeSubmit() {
+        show(results().copy(artists = listOf(SearchArtist("Спутник", null)),
+            history = listOf("Северный берег", "Мой спутник")))
+        compose.onNodeWithTag("online_query").performTextReplacement("спут")
+        card(first).assertDoesNotExist()
+        compose.onNodeWithText("Северный берег").assertDoesNotExist()
+        compose.onNodeWithText("Спутник").assertExists()
+        compose.onNodeWithText("Мой спутник").assertExists()
+        compose.runOnIdle { assertTrue(searches.isEmpty()) }
+        compose.onNodeWithText("Искать «спут»").performClick()
+        compose.runOnIdle { assertEquals(listOf("спут"), searches) }
+    }
+
+    @Test @Config(sdk = [33], qualifiers = "w376dp-h835dp")
+    fun resultsAllowDirectCancelAndOpeningAlbum() {
+        val albums = listOf(
+            OnlineAlbumSummary("Новая волна", "Ветер", "https://example.com/album1"),
+            OnlineAlbumSummary("По пути домой", "Спутник", "https://example.com/album2"),
+            OnlineAlbumSummary("Ночной город", "Облака", "https://example.com/album3"),
+        )
+        show(results().copy(
+            result = OnlineSearchState.Success(listOf(first, second, third), albums),
+            currentUrl = second.downloadUrl, isPlaying = true,
+            downloads = mapOf(first.downloadUrl to DownloadState.Done("/music/one.mp3"),
+                third.downloadUrl to DownloadState.Progress(42)),
+        ), darkTheme = AppTheme.NEON)
+        capture("phone-results")
+        compose.onNodeWithContentDescription("Отменить загрузку: ${third.title}").performClick()
+        compose.onNodeWithTag("online_album_${albums.first().albumUrl}").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(third.downloadUrl), cancelled)
+            assertEquals(listOf(albums.first().albumUrl), openedAlbums)
+            assertTrue(plays.isEmpty())
+        }
+    }
+
+    @Test fun albumOnlyResultsHideTrackFilters() {
+        val album = OnlineAlbumSummary("Облака", "Ветер", "https://example.com/album")
+        show(results().copy(result = OnlineSearchState.Success(emptyList(), listOf(album))))
+        compose.onNodeWithTag("online_album_${album.albumUrl}").assertIsDisplayed()
+        compose.onNodeWithText("Скачано").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp")
+    fun largeFontFiltersRemainReachableOnSmallScreen() {
+        show(results(), fontScale = 1.65f)
+        compose.onNodeWithText("Скачано").performScrollTo().performClick()
+        compose.onNodeWithText("Скачано").assertIsSelected()
+        card(first).assertIsDisplayed()
+        card(second).assertDoesNotExist()
+        capture("compact-downloaded")
+    }
+
+    @Test fun firstSearchButtonFocusesField() {
+        show(OnlineSearchUiState(), darkTheme = AppTheme.NEON)
+        capture("first-search")
+        compose.onNodeWithText("Начать поиск").performClick()
+        compose.onNodeWithTag("online_query").assertIsFocused()
     }
 
     @Test fun renderDarkLanding() {

@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.musicplayer.ui.screens
 
@@ -6,10 +6,9 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -20,21 +19,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.musicplayer.data.*
 import com.musicplayer.ui.components.*
 import com.musicplayer.ui.theme.LocalAppFontFamily
 import com.musicplayer.viewmodel.MusicViewModel
 import com.musicplayer.viewmodel.OnlineSearchViewModel
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal data class OnlineSearchUiState(
     val query: String = "",
@@ -46,6 +46,7 @@ internal data class OnlineSearchUiState(
     val savedUrls: Set<String> = emptySet(),
     val currentUrl: String? = null,
     val isPlaying: Boolean = false,
+    val artists: List<SearchArtist> = emptyList(),
 ) {
     fun isDownloaded(url: String) = url in savedUrls || downloads[url] is DownloadState.Done
     fun isDownloading(url: String) = downloads[url] is DownloadState.Pending || downloads[url] is DownloadState.Progress
@@ -80,6 +81,11 @@ fun OnlineSearchScreen(
     val readySongs by searchViewModel.readySongs.collectAsState()
     val history by searchViewModel.searchHistory.collectAsState()
     val library by musicViewModel.songs.collectAsState()
+    val customArtists by musicViewModel.customArtistMap.collectAsState()
+    val customArt by musicViewModel.customArtMap.collectAsState()
+    val artists by produceState(emptyList<SearchArtist>(), library, customArtists, customArt) {
+        value = withContext(Dispatchers.Default) { searchArtists(library, customArtists, customArt) }
+    }
     val currentSong by musicViewModel.currentSong.collectAsState()
     val isPlaying by musicViewModel.isPlaying.collectAsState()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -105,7 +111,7 @@ fun OnlineSearchScreen(
     val currentUrl = readySongs.entries.firstOrNull { it.value.uri == currentSong?.uri }?.key
         ?: currentSong?.uri?.toString()
     val uiState = OnlineSearchUiState(query, submittedQuery, result, history, downloads,
-        downloadSongs, savedUrls, currentUrl, isPlaying)
+        downloadSongs, savedUrls, currentUrl, isPlaying, artists)
     val actions = OnlineSearchActions(
         onQueryChange = { query = it },
         onSearch = { value ->
@@ -145,8 +151,10 @@ fun OnlineSearchScreen(
     }
 }
 
-private enum class SearchFilter(val label: String) {
-    All("Все"), NotDownloaded("Не скачано"), Downloaded("Скачано")
+private fun List<OnlineSong>.matching(filter: SearchFilter, state: OnlineSearchUiState) = when (filter) {
+    SearchFilter.All -> this
+    SearchFilter.NotDownloaded -> filterNot { state.isDownloaded(it.downloadUrl) }
+    SearchFilter.Downloaded -> this.filter { state.isDownloaded(it.downloadUrl) }
 }
 
 /** Stateless data boundary keeps the real screen previewable and interaction-testable. */
@@ -162,7 +170,7 @@ internal fun OnlineSearchContent(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var fieldFocused by remember { mutableStateOf(false) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val backdrop = rememberRuneBackdrop()
     val listState = rememberLazyListState()
     var selectedUrls by remember { mutableStateOf(setOf<String>()) }
     var filter by rememberSaveable { mutableStateOf(SearchFilter.All) }
@@ -172,14 +180,15 @@ internal fun OnlineSearchContent(
     val songs = (state.result as? OnlineSearchState.Success)?.songs.orEmpty()
     val activeDownloads = state.downloads.values.count { it is DownloadState.Pending || it is DownloadState.Progress }
     val bottomSpace = LocalBottomChromeHeight.current + BottomChromeExtraSpace
-    val compactHeight = LocalConfiguration.current.screenHeightDp < 500
+    val editing = state.query.trim() != state.submittedQuery
+    val page = if (editing) OnlineSearchState.Idle else state.result
     val imeVisible = WindowInsets.isImeVisible
 
     LaunchedEffect(state.submittedQuery, state.result is OnlineSearchState.Loading) {
         selectedUrls = emptySet()
         filter = SearchFilter.All
-        listState.scrollToItem(0)
     }
+    LaunchedEffect(state.submittedQuery, filter) { listState.scrollToItem(0) }
     BackHandler(enabled = isActive && selectionMode) { selectedUrls = emptySet() }
     LaunchedEffect(isActive, fieldFocused) {
         if (!isActive && fieldFocused) {
@@ -197,127 +206,88 @@ internal fun OnlineSearchContent(
         actions.onSearch(value.trim())
     }
     fun toggleSelection(url: String) {
+        if (!selectionMode) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+        }
         selectedUrls = if (url in selectedUrls) selectedUrls - url else selectedUrls + url
     }
-    val filteredSongs = songs.filter { song ->
-        when (filter) {
-            SearchFilter.All -> true
-            SearchFilter.NotDownloaded -> !state.isDownloaded(song.downloadUrl)
-            SearchFilter.Downloaded -> state.isDownloaded(song.downloadUrl)
-        }
-    }
+    val eligible = if (selectionMode) songs.filter { it.downloadUrl in selectedUrls &&
+        !state.isDownloaded(it.downloadUrl) && !state.isDownloading(it.downloadUrl) } else emptyList()
 
     Scaffold(
-        modifier = Modifier.fillMaxSize().testTag("online_search")
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = Modifier.fillMaxSize().testTag("online_search"),
         containerColor = colors.surface,
         topBar = {
-            Column {
-                AnimatedContent(
-                    targetState = selectionMode,
-                    transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(100))) },
-                    label = "searchToolbar",
-                ) { selecting ->
-                    if (selecting) {
-                        TopAppBar(
-                            title = { Text("Выбрано: ${selectedUrls.size}", fontFamily = font,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            navigationIcon = {
-                                IconButton(onClick = { selectedUrls = emptySet() }) {
-                                    Icon(Icons.Rounded.Close, "Отменить выбор")
-                                }
-                            },
-                            actions = {
-                                IconButton(onClick = {
-                                    val visibleUrls = filteredSongs.map { it.downloadUrl }.toSet()
-                                    selectedUrls = if (selectedUrls.containsAll(visibleUrls)) emptySet() else visibleUrls
-                                }) { Icon(Icons.Rounded.SelectAll, "Выбрать все") }
-                                FilledTonalIconButton(
-                                    enabled = songs.any { it.downloadUrl in selectedUrls &&
-                                        !state.isDownloaded(it.downloadUrl) && !state.isDownloading(it.downloadUrl) },
-                                    onClick = {
-                                        songs.filter { it.downloadUrl in selectedUrls &&
-                                            !state.isDownloaded(it.downloadUrl) && !state.isDownloading(it.downloadUrl) }
-                                            .forEach(actions.onDownload)
-                                        selectedUrls = emptySet()
-                                    },
-                                    modifier = Modifier.padding(end = 12.dp),
-                                ) { Icon(Icons.Rounded.Download, "Скачать выбранные") }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.secondaryContainer),
-                        )
-                    } else {
-                        val title: @Composable () -> Unit = { Text("Поиск", fontFamily = font) }
-                        val toolbarActions: @Composable RowScope.() -> Unit = {
-                            IconButton(onClick = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                showDownloads = true
-                            }, modifier = Modifier.padding(end = 8.dp)) {
-                                BadgedBox(badge = {
-                                    if (activeDownloads > 0) Badge { Text(activeDownloads.toString()) }
-                                }) { Icon(Icons.Rounded.DownloadForOffline, "Загрузки") }
-                            }
-                        }
-                        if (compactHeight || imeVisible) {
-                            TopAppBar(title = title, actions = toolbarActions,
-                                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface))
+            Column(
+                Modifier.fillMaxWidth().albumBarShade(colors.surface)
+                    .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(Modifier.widthIn(max = 688.dp).fillMaxWidth()) {
+                    AnimatedVisibility(
+                        visible = page == OnlineSearchState.Idle && state.query.isBlank() && !fieldFocused && !imeVisible,
+                        enter = expandVertically(tween(190)) + fadeIn(tween(160)),
+                        exit = shrinkVertically(tween(170)) + fadeOut(tween(100)),
+                    ) { SearchHeading() }
+                    AnimatedContent(
+                        targetState = selectionMode,
+                        transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(100))) },
+                        label = "searchToolbar",
+                    ) { selecting ->
+                        if (selecting) {
+                            SearchSelection(
+                                selectedUrls.size, eligible.isNotEmpty(),
+                                onCancel = { selectedUrls = emptySet() },
+                                onAll = {
+                                    val visible = songs.matching(filter, state).mapTo(mutableSetOf()) { it.downloadUrl }
+                                    selectedUrls = if (selectedUrls.containsAll(visible)) emptySet() else visible
+                                },
+                                onDownload = {
+                                    eligible.forEach(actions.onDownload)
+                                    selectedUrls = emptySet()
+                                }, backdrop = backdrop
+                            )
                         } else {
-                            LargeTopAppBar(title = title, actions = toolbarActions,
-                                scrollBehavior = scrollBehavior,
-                                colors = TopAppBarDefaults.largeTopAppBarColors(
-                                    containerColor = colors.surface, scrolledContainerColor = colors.surface))
-                        }
-                    }
-                }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    SearchBar(
-                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()
-                            .padding(horizontal = 16.dp).padding(bottom = 12.dp),
-                        inputField = {
-                            SearchBarDefaults.InputField(
+                            SearchInput(
                                 query = state.query,
-                                onQueryChange = { value ->
+                                onChange = { value ->
                                     if (value.isEmpty()) actions.onClearQuery() else actions.onQueryChange(value)
                                 },
-                                onSearch = { submit(it) },
-                                expanded = false,
-                                onExpandedChange = {},
-                                modifier = Modifier.focusRequester(focusRequester)
-                                    .onFocusChanged { fieldFocused = it.hasFocus }.testTag("online_query"),
-                                placeholder = { Text("Трек или исполнитель", fontFamily = font,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = {
-                                    IconButton(onClick = { submit(state.query) }, enabled = state.query.isNotBlank()) {
-                                        Icon(Icons.Rounded.Search, "Найти музыку")
-                                    }
+                                onSubmit = { submit(state.query) },
+                                onClear = {
+                                    actions.onClearQuery()
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
                                 },
-                                trailingIcon = {
-                                    if (state.query.isNotEmpty()) {
-                                        IconButton(onClick = {
-                                            selectedUrls = emptySet()
-                                            actions.onClearQuery()
-                                            focusRequester.requestFocus()
-                                        }) { Icon(Icons.Rounded.Close, "Очистить запрос") }
-                                    }
-                                },
+                                requester = focusRequester, focused = fieldFocused, onFocus = { fieldFocused = it },
+                                activeDownloads = activeDownloads,
+                                onDownloads = {
+                                    focusManager.clearFocus()
+                                    keyboard?.hide()
+                                    showDownloads = true
+                                }, backdrop = backdrop
                             )
-                        },
-                        expanded = false,
-                        onExpandedChange = {},
-                        windowInsets = WindowInsets(0, 0, 0, 0),
-                        colors = SearchBarDefaults.colors(containerColor = colors.surfaceContainerHigh),
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                    ) {}
+                        }
+                    }
+                    if (page is OnlineSearchState.Success && songs.isNotEmpty() && !imeVisible) {
+                        SearchFilterBar(filter, backdrop) { next ->
+                            if (next != filter) {
+                                selectedUrls = emptySet()
+                                filter = next
+                            }
+                        }
+                    }
                 }
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
-            .imePadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().runeSource(backdrop).background(colors.surface)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             AnimatedContent(
-                targetState = state.result,
+                targetState = page,
                 modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
                 contentKey = { it::class },
                 transitionSpec = {
@@ -326,19 +296,20 @@ internal fun OnlineSearchContent(
                 },
                 label = "searchContent",
             ) { result ->
-                val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp,
+                val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 6.dp,
                     bottom = if (imeVisible) 24.dp else bottomSpace + 16.dp)
                 when (result) {
                     OnlineSearchState.Idle -> SearchLanding(
-                        query = state.query, history = state.history, contentPadding = contentPadding,
-                        onSearch = ::submit, onFocusSearch = { focusRequester.requestFocus() },
+                        query = state.query, history = state.history, artists = state.artists,
+                        contentPadding = contentPadding, onSearch = ::submit,
+                        onFocusSearch = { focusRequester.requestFocus(); keyboard?.show() },
                         onRemove = actions.onRemoveHistory, onClearHistory = { confirmClearHistory = true },
                     )
                     OnlineSearchState.Loading -> SearchLoading(contentPadding)
                     is OnlineSearchState.Empty -> SearchMessage(
                         icon = Icons.Rounded.SearchOff,
-                        title = "Пока ничего не нашлось",
-                        message = "По запросу «${result.query}» нет доступных треков. Попробуйте уточнить название или исполнителя.",
+                        title = "Ничего не найдено",
+                        message = "Проверьте название трека или попробуйте найти его по имени исполнителя.",
                         contentPadding = contentPadding, actionLabel = "Изменить запрос",
                         onAction = { focusRequester.requestFocus(); keyboard?.show() },
                     )
@@ -349,41 +320,18 @@ internal fun OnlineSearchContent(
                     )
                     is OnlineSearchState.Success -> {
                         // Use the target result in AnimatedContent; outgoing content keeps its own data.
-                        val visibleSongs = result.songs.filter { song ->
-                            when (filter) {
-                                SearchFilter.All -> true
-                                SearchFilter.NotDownloaded -> !state.isDownloaded(song.downloadUrl)
-                                SearchFilter.Downloaded -> state.isDownloaded(song.downloadUrl)
-                            }
-                        }
+                        val visibleSongs = result.songs.matching(filter, state)
                         LazyColumn(state = listState, contentPadding = contentPadding,
-                            verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-                            item(key = "summary") {
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
-                                    Text("Результаты", style = MaterialTheme.typography.headlineSmall, fontFamily = font)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("${onlineTrackCount(result.songs.size)} по запросу «${state.submittedQuery}»",
-                                        style = MaterialTheme.typography.bodyMedium, fontFamily = font,
-                                        color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            if (result.songs.isNotEmpty()) {
-                                item(key = "filters") {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(SearchFilter.entries) { item ->
-                                            FilterChip(selected = filter == item,
-                                                onClick = { filter = item; selectedUrls = emptySet() },
-                                                label = { Text(item.label, fontFamily = font) },
-                                                leadingIcon = if (filter == item) {
-                                                    { Icon(Icons.Rounded.Check, null, Modifier.size(18.dp)) }
-                                                } else null)
-                                        }
-                                    }
-                                }
-                            }
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxSize().testTag("online_results")) {
                             if (result.albums.isNotEmpty() && filter == SearchFilter.All) {
-                                item(key = "albums") {
-                                    OnlineAlbumResults(result.albums, actions.onOpenAlbum)
+                                item(key = "albums") { OnlineAlbumResults(result.albums, actions.onOpenAlbum) }
+                            }
+                            if (visibleSongs.isNotEmpty()) {
+                                item(key = "summary") {
+                                    Text(onlineTrackCount(visibleSongs.size), fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold, fontFamily = font,
+                                        modifier = Modifier.padding(vertical = 6.dp))
                                 }
                             }
                             items(visibleSongs, key = { it.downloadUrl }, contentType = { "track" }) { song ->
@@ -395,6 +343,7 @@ internal fun OnlineSearchContent(
                                     onClick = { if (selectionMode) toggleSelection(song.downloadUrl) else actions.onPlay(song) },
                                     onLongClick = { toggleSelection(song.downloadUrl) },
                                     onDownload = { actions.onDownload(song) }, onAdd = { actions.onAdd(song) },
+                                    onCancel = { actions.onCancelDownload(song.downloadUrl) },
                                 )
                             }
                             if (visibleSongs.isEmpty() && filter != SearchFilter.All) {
@@ -405,7 +354,7 @@ internal fun OnlineSearchContent(
                             }
                             if (visibleSongs.isNotEmpty() && !selectionMode) {
                                 item(key = "selection_hint") {
-                                    Text("Удерживайте трек, чтобы выбрать несколько для загрузки",
+                                    Text("Удерживайте трек, чтобы выбрать несколько.",
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                                         style = MaterialTheme.typography.bodySmall, fontFamily = font,
                                         color = colors.onSurfaceVariant)
@@ -436,67 +385,6 @@ internal fun OnlineSearchContent(
 }
 
 @Composable
-private fun SearchLanding(
-    query: String, history: List<String>, contentPadding: PaddingValues,
-    onSearch: (String) -> Unit, onFocusSearch: () -> Unit,
-    onRemove: (String) -> Unit, onClearHistory: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    val matchingHistory = history.filter { query.isBlank() || it.contains(query.trim(), ignoreCase = true) }
-    LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize()) {
-        item {
-            Surface(color = colors.secondaryContainer, shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Surface(color = colors.surface.copy(alpha = 0.65f), shape = MaterialTheme.shapes.large) {
-                        Icon(Icons.Rounded.TravelExplore, null, tint = colors.onSecondaryContainer,
-                            modifier = Modifier.padding(16.dp).size(32.dp))
-                    }
-                    Text(if (query.isBlank()) "Как звучит\nваш день?" else "Найдём вашу музыку",
-                        style = MaterialTheme.typography.headlineMedium, fontFamily = font,
-                        color = colors.onSecondaryContainer)
-                    Text("Найдите любимый трек, включите его сразу или сохраните для прослушивания без сети.",
-                        style = MaterialTheme.typography.bodyLarge, fontFamily = font,
-                        color = colors.onSecondaryContainer)
-                    FilledTonalButton(onClick = { if (query.isBlank()) onFocusSearch() else onSearch(query) },
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surface,
-                            contentColor = colors.onSurface)) {
-                        Icon(Icons.Rounded.Search, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (query.isBlank()) "Найти музыку" else "Искать", fontFamily = font)
-                    }
-                }
-            }
-        }
-        if (matchingHistory.isNotEmpty()) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Недавние запросы", style = MaterialTheme.typography.titleMedium,
-                        fontFamily = font, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onClearHistory) { Text("Очистить", fontFamily = font) }
-                }
-            }
-            items(matchingHistory, key = { it }) { item ->
-                SearchHistoryRow(item, onClick = { onSearch(item) }, onRemove = { onRemove(item) })
-            }
-        } else if (query.isBlank()) {
-            item {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.History, null, tint = colors.onSurfaceVariant)
-                    Text("Ваши недавние запросы появятся здесь",
-                        style = MaterialTheme.typography.bodyMedium, fontFamily = font,
-                        color = colors.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun SearchLoading(contentPadding: PaddingValues) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
@@ -505,10 +393,8 @@ private fun SearchLoading(contentPadding: PaddingValues) {
         item {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Ищем вашу музыку", style = MaterialTheme.typography.titleLarge, fontFamily = font)
-                Text("Проверяем доступные треки", style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = font, color = colors.onSurfaceVariant)
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Ищем музыку…", fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = font)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.primary)
             }
         }
         items(4) { SearchPlaceholderCard() }
