@@ -18,8 +18,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.musicplayer.ui.components.GlassMenuItem
 import com.musicplayer.ui.components.LiquidGlassMenu
-import com.musicplayer.ui.components.LiquidGlassMenuState
-import com.musicplayer.ui.components.liquidGlassAnchor
 import com.musicplayer.ui.components.rememberLiquidGlassMenuState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +27,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -39,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -47,27 +43,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -101,6 +83,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
 import kotlin.math.*
 
 // ── Thanos-style pixel disintegration particle helper ────────────────────────
@@ -244,6 +228,7 @@ fun HomeScreen(
     val settings        by viewModel.settings.collectAsState()
     val topBar          by viewModel.topBarSettings.collectAsState()
     val glassMenu       = rememberLiquidGlassMenuState()
+    val headerBackdrop  = rememberRuneBackdrop()
     var showMenu        by glassMenu::expanded
     var showSortSheet   by remember { mutableStateOf(false) }
     var searchQuery     by rememberSaveable { mutableStateOf("") }
@@ -424,11 +409,20 @@ fun HomeScreen(
     Box(Modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        // Шапка и список в начальном состоянии одного цвета — без «ступеньки» под заголовком
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             HomeTopBar(
                 topBar           = topBar,
+                backdrop         = headerBackdrop,
+                coverColor       = currentSong?.let { songColors[it.id] },
+                sortOrder        = settings.sortOrder,
+                onSort           = { showSortSheet = true },
+                onShuffle        = {
+                    if (filteredSongs.isNotEmpty()) {
+                        if (!settings.shuffleEnabled) viewModel.toggleShuffle()
+                        onSongClick(filteredSongs.random())
+                    }
+                },
                 scrollBehavior   = scrollBehavior,
                 isSearching      = isSearching,
                 isSelectionMode  = isSelectionMode,
@@ -453,188 +447,169 @@ fun HomeScreen(
                     val toDeleteIds = selectedIds.toSet()
                     songsToDelete = songs.filter { it.id in toDeleteIds }
                 },
-                menuState        = glassMenu,
-                onMenuToggle     = { glassMenu.toggle() }
+                menuState        = glassMenu
             )
         }
     ) { padding ->
-        if (sortedSongs.isEmpty()) {
-            EmptyState(
-                onAdd  = { fileLauncher.launch(arrayOf("audio/*")) },
-                onScan = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-                        permissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
-                    else
-                        permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                },
-                modifier = Modifier.fillMaxSize().padding(padding)
-            )
-        } else {
-            val isEmptySearch = filteredSongs.isEmpty() && searchQuery.isNotBlank()
-            if (isEmptySearch) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Rounded.SearchOff, null, tint = c.textDisabled, modifier = Modifier.size(64.dp))
-                    Spacer(Modifier.height(16.dp))
-                    Text("Ничего не найдено", color = c.textDisabled, fontFamily = LocalAppFontFamily.current, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Попробуйте другой запрос", color = c.textDisabled.copy(alpha = 0.6f), fontFamily = LocalAppFontFamily.current, fontSize = 13.sp)
-                }
+        // Only record the page. Sampling the pager here would include the header itself.
+        Box(Modifier.fillMaxSize().runeSource(headerBackdrop).background(c.surface)) {
+            if (sortedSongs.isEmpty()) {
+                EmptyState(
+                    onAdd  = { fileLauncher.launch(arrayOf("audio/*")) },
+                    onScan = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                            permissionLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
+                        else
+                            permissionLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    },
+                    modifier = Modifier.fillMaxSize().padding(padding)
+                )
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .simpleVerticalScrollbar(listState, color = c.accent.copy(alpha = 0.6f)),
-                    contentPadding = PaddingValues(
-                        top  = padding.calculateTopPadding(),
-                        bottom = LocalBottomChromeHeight.current + BottomChromeExtraSpace
-                    ),
-                    // Fast fling for smooth scroll in large libraries
-                    flingBehavior = ScrollableDefaults.flingBehavior()
-                ) {
-                    if (!isSearching) {
-                        // Быстрые действия медиатеки — прокручиваются вместе со списком
-                        item(key = "library_actions", contentType = "library_actions") {
-                            LibraryActionsRow(
-                                sortOrder = settings.sortOrder,
-                                onShuffle = {
-                                    val pool = filteredSongs
-                                    if (pool.isNotEmpty()) {
-                                        if (!settings.shuffleEnabled) viewModel.toggleShuffle()
-                                        onSongClick(pool.random())
-                                    }
-                                },
-                                onSort = { showSortSheet = true }
-                            )
-                        }
-                    } else {
-                        item(key = "search_top_space", contentType = "space") {
-                            Spacer(Modifier.height(8.dp))
-                        }
+                val isEmptySearch = filteredSongs.isEmpty() && searchQuery.isNotBlank()
+                if (isEmptySearch) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(padding),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.SearchOff, null, tint = c.textDisabled, modifier = Modifier.size(64.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Text("Ничего не найдено", color = c.textDisabled, fontFamily = LocalAppFontFamily.current, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Попробуйте другой запрос", color = c.textDisabled.copy(alpha = 0.6f), fontFamily = LocalAppFontFamily.current, fontSize = 13.sp)
                     }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .simpleVerticalScrollbar(listState, color = c.accent.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(
+                            top  = padding.calculateTopPadding(),
+                            bottom = LocalBottomChromeHeight.current + BottomChromeExtraSpace
+                        ),
+                        // Fast fling for smooth scroll in large libraries
+                        flingBehavior = ScrollableDefaults.flingBehavior()
+                    ) {
+                        itemsIndexed(
+                            filteredSongs,
+                            key         = { _, song -> song.id },
+                            contentType = { _, _ -> "song" }
+                        ) { index, song ->
+                            // Lightweight per-row reads — no derivedStateOf (that still tracks and can churn)
+                            val isDeleting = song.id in deletingIds
+                            val isSelected = song.id in selectedIds
+                            val isCurrent  = song.id == currentSong?.id
+                            val customArt   = customArtMap[song.id]
+                            val customTitle = customTitleMap[song.id]
+                            val customArtist= customArtistMap[song.id]
+                            val isM3 = LocalAppStyle.current.interfaceStyle == InterfaceStyle.MATERIAL3
 
-                    itemsIndexed(
-                        filteredSongs,
-                        key         = { _, song -> song.id },
-                        contentType = { _, _ -> "song" }
-                    ) { index, song ->
-                        // Lightweight per-row reads — no derivedStateOf (that still tracks and can churn)
-                        val isDeleting = song.id in deletingIds
-                        val isSelected = song.id in selectedIds
-                        val isCurrent  = song.id == currentSong?.id
-                        val customArt   = customArtMap[song.id]
-                        val customTitle = customTitleMap[song.id]
-                        val customArtist= customArtistMap[song.id]
-                        val isM3 = LocalAppStyle.current.interfaceStyle == InterfaceStyle.MATERIAL3
-
-                        // Telegram-style: list cells are dumb. No entry animations, no art visibility set.
-                        // LazyColumn only composes nearby rows; Coil loads only when the cell is composed.
-                        Column(modifier = boomingDeleteItemModifier()) {
-                        if (isM3 && !isDeleting) {
-                            Material3SongRow(
-                                song = song,
-                                highlightQuery = searchQuery,
-                                isCurrentSong = isCurrent,
-                                isPlaying = isCurrent && isPlaying,
-                                isSelected = isSelected,
-                                isSelectionMode = isSelectionMode,
-                                onClick = {
-                                    if (isSelectionMode) {
-                                        selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
-                                    } else {
-                                        onSongClick(song)
-                                    }
-                                },
-                                onLongClick = { selectedIds = selectedIds + song.id },
-                                customArtUri = customArt,
-                                shouldLoadArt = true,
-                                customTitle = customTitle,
-                                customArtist = customArtist,
-                                showDuration = settings.showDurationInList,
-                                showTrackNumber = settings.showTrackNumber,
-                                trackIndex = index,
-                                artCornerRadius = settings.trackItemCornerRadius,
-                                artSize = settings.trackArtSize,
-                                showAlbum = settings.showAlbumInList,
-                                albumName = song.album,
-                                uppercaseTitles = settings.uppercaseTitles,
-                                titleFontSize = settings.trackListTitleSize,
-                                artistFontSize = settings.trackListArtistSize
-                            )
-                        } else {
-                            SongRow(
-                                song         = song,
-                                highlightQuery = searchQuery,
-                                isCurrentSong = isCurrent,
-                                isPlaying    = isPlaying,
-                                isSelected   = isSelected,
-                                isSelectionMode = isSelectionMode,
-                                justChanged  = song.id == justChangedId,
-                                onClick      = {
-                                    if (isSelectionMode) {
-                                        selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
-                                    } else {
-                                        onSongClick(song)
-                                    }
-                                },
-                                onLongClick  = {
-                                    selectedIds = selectedIds + song.id
-                                },
-                                accentColor  = c.accent,
-                                cachedColor  = songColors[song.id],
-                                customArtUri = customArt,
-                                shouldLoadArt = true,
-                                customTitle  = customTitle,
-                                customArtist = customArtist,
-                                isDeleting   = isDeleting,
-                                rowPressAnim = settings.rowPressAnim,
-                                listItemEntryAnim = 0, // never animate entry during list scroll
-                                buttonPressStyle  = settings.buttonPressStyle,
-                                rowIndex          = index,
-                                animParams        = settings.animParams,
-                                titleFontSize   = settings.trackListTitleSize,
-                                artistFontSize  = settings.trackListArtistSize,
-                                boldTitles      = settings.boldTitles,
-                                uppercaseTitles = settings.uppercaseTitles,
-                                letterSpacingEm = settings.letterSpacingEm,
-                                lineHeightScale = settings.lineHeightScale,
-                                artistNameStyle = settings.artistNameStyle,
-                                showDuration    = settings.showDurationInList,
-                                showTrackNumber = settings.showTrackNumber,
-                                trackIndex      = index,
-                                itemDensity     = settings.trackItemDensity,
-                                artCornerRadius = settings.trackItemCornerRadius,
-                                artSize         = settings.trackArtSize,
-                                glowOnNowPlaying= settings.glowOnNowPlaying,
-                                nowPlayingGlowStrength = settings.nowPlayingGlowStrength,
-                                showAlbum       = settings.showAlbumInList,
-                                albumName       = song.album,
-                                metaOpacity     = settings.trackMetaOpacity,
-                                artistLetterSpacingEm = settings.artistLetterSpacingEm,
-                                trackTextAlign  = settings.trackTextAlign,
-                                itemPaddingScale = settings.trackItemPaddingScale,
-                                trackMetaCapsule = settings.trackMetaCapsule,
-                                trackTitleWeightMode = settings.trackTitleWeightMode,
-                                trackMetaWeightMode = settings.trackMetaWeightMode,
-                                trackTitleItalic = settings.trackTitleItalic,
-                                trackTitleOpacity = settings.trackTitleOpacity,
-                                trackMetaUppercase = settings.trackMetaUppercase,
-                                trackMetaSpacingScale = settings.trackMetaSpacingScale,
-                                trackTitleTwoLines = settings.trackTitleTwoLines,
-                                durationBadgeStyle = settings.durationBadgeStyle,
-                                trackTitleAccentBlend = settings.trackTitleAccentBlend,
-                                trackTitleDecorStyle = settings.trackTitleDecorStyle,
-                                trackMetaSeparatorStyle = settings.trackMetaSeparatorStyle,
-                                deleteAnimStyle = settings.trackDeleteAnimStyle,
-                            )
-                            if (!isDeleting && index < filteredSongs.lastIndex) {
-                                HorizontalDivider(color = c.divider.copy(alpha = 0.3f), modifier = Modifier.padding(start = 82.dp))
+                            // Telegram-style: list cells are dumb. No entry animations, no art visibility set.
+                            // LazyColumn only composes nearby rows; Coil loads only when the cell is composed.
+                            Column(modifier = boomingDeleteItemModifier()) {
+                            if (isM3 && !isDeleting) {
+                                Material3SongRow(
+                                    song = song,
+                                    highlightQuery = searchQuery,
+                                    isCurrentSong = isCurrent,
+                                    isPlaying = isCurrent && isPlaying,
+                                    isSelected = isSelected,
+                                    isSelectionMode = isSelectionMode,
+                                    onClick = {
+                                        if (isSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                        } else {
+                                            onSongClick(song)
+                                        }
+                                    },
+                                    onLongClick = { selectedIds = selectedIds + song.id },
+                                    customArtUri = customArt,
+                                    shouldLoadArt = true,
+                                    customTitle = customTitle,
+                                    customArtist = customArtist,
+                                    showDuration = settings.showDurationInList,
+                                    showTrackNumber = settings.showTrackNumber,
+                                    trackIndex = index,
+                                    artCornerRadius = settings.trackItemCornerRadius,
+                                    artSize = settings.trackArtSize,
+                                    showAlbum = settings.showAlbumInList,
+                                    albumName = song.album,
+                                    uppercaseTitles = settings.uppercaseTitles,
+                                    titleFontSize = settings.trackListTitleSize,
+                                    artistFontSize = settings.trackListArtistSize
+                                )
+                            } else {
+                                SongRow(
+                                    song         = song,
+                                    highlightQuery = searchQuery,
+                                    isCurrentSong = isCurrent,
+                                    isPlaying    = isPlaying,
+                                    isSelected   = isSelected,
+                                    isSelectionMode = isSelectionMode,
+                                    justChanged  = song.id == justChangedId,
+                                    onClick      = {
+                                        if (isSelectionMode) {
+                                            selectedIds = if (isSelected) selectedIds - song.id else selectedIds + song.id
+                                        } else {
+                                            onSongClick(song)
+                                        }
+                                    },
+                                    onLongClick  = {
+                                        selectedIds = selectedIds + song.id
+                                    },
+                                    accentColor  = c.accent,
+                                    cachedColor  = songColors[song.id],
+                                    customArtUri = customArt,
+                                    shouldLoadArt = true,
+                                    customTitle  = customTitle,
+                                    customArtist = customArtist,
+                                    isDeleting   = isDeleting,
+                                    rowPressAnim = settings.rowPressAnim,
+                                    listItemEntryAnim = 0, // never animate entry during list scroll
+                                    buttonPressStyle  = settings.buttonPressStyle,
+                                    rowIndex          = index,
+                                    animParams        = settings.animParams,
+                                    titleFontSize   = settings.trackListTitleSize,
+                                    artistFontSize  = settings.trackListArtistSize,
+                                    boldTitles      = settings.boldTitles,
+                                    uppercaseTitles = settings.uppercaseTitles,
+                                    letterSpacingEm = settings.letterSpacingEm,
+                                    lineHeightScale = settings.lineHeightScale,
+                                    artistNameStyle = settings.artistNameStyle,
+                                    showDuration    = settings.showDurationInList,
+                                    showTrackNumber = settings.showTrackNumber,
+                                    trackIndex      = index,
+                                    itemDensity     = settings.trackItemDensity,
+                                    artCornerRadius = settings.trackItemCornerRadius,
+                                    artSize         = settings.trackArtSize,
+                                    glowOnNowPlaying= settings.glowOnNowPlaying,
+                                    nowPlayingGlowStrength = settings.nowPlayingGlowStrength,
+                                    showAlbum       = settings.showAlbumInList,
+                                    albumName       = song.album,
+                                    metaOpacity     = settings.trackMetaOpacity,
+                                    artistLetterSpacingEm = settings.artistLetterSpacingEm,
+                                    trackTextAlign  = settings.trackTextAlign,
+                                    itemPaddingScale = settings.trackItemPaddingScale,
+                                    trackMetaCapsule = settings.trackMetaCapsule,
+                                    trackTitleWeightMode = settings.trackTitleWeightMode,
+                                    trackMetaWeightMode = settings.trackMetaWeightMode,
+                                    trackTitleItalic = settings.trackTitleItalic,
+                                    trackTitleOpacity = settings.trackTitleOpacity,
+                                    trackMetaUppercase = settings.trackMetaUppercase,
+                                    trackMetaSpacingScale = settings.trackMetaSpacingScale,
+                                    trackTitleTwoLines = settings.trackTitleTwoLines,
+                                    durationBadgeStyle = settings.durationBadgeStyle,
+                                    trackTitleAccentBlend = settings.trackTitleAccentBlend,
+                                    trackTitleDecorStyle = settings.trackTitleDecorStyle,
+                                    trackMetaSeparatorStyle = settings.trackMetaSeparatorStyle,
+                                    deleteAnimStyle = settings.trackDeleteAnimStyle,
+                                )
+                                if (!isDeleting && index < filteredSongs.lastIndex) {
+                                    HorizontalDivider(color = c.divider.copy(alpha = 0.3f), modifier = Modifier.padding(start = 82.dp))
+                                }
                             }
-                        }
+                            }
                         }
                     }
                 }
@@ -1831,13 +1806,6 @@ fun EmptyState(onAdd: () -> Unit, onScan: () -> Unit, modifier: Modifier = Modif
     }
 }
 
-private fun pluralTracks(count: Int): String = when {
-    count % 100 in 11..19 -> "треков"
-    count % 10 == 1       -> "трек"
-    count % 10 in 2..4    -> "трека"
-    else                  -> "треков"
-}
-
 // ── Animated slide-out menu ──────────────────────────────────────────────────
 @Composable
 private fun AnimatedSlideMenu(
@@ -1899,387 +1867,5 @@ private fun AnimatedMenuItemRow(
             Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
         }
         Text(label, color = textColor, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// HomeTopBar — компактная шапка Material 3 (Android 16)
-//
-//   ┌──────────────────────────────────────┐
-//   │ Медиатека                        (⋮) │  ← заголовок, уезжает при прокрутке
-//   │ [🔍 Поиск в медиатеке (149 треков)…] │  ← капсула, закреплена сверху
-//   └──────────────────────────────────────┘
-// Тональная подложка плавно проявляется по мере прокрутки списка.
-// Ряд «Перемешать / Сортировка» живёт в списке (см. LibraryActionsRow).
-// ─────────────────────────────────────────────────────────────────────────────
-private enum class HomeTopBarMode { Library, Search, Selection }
-
-private const val HOME_HEADER_MOTION_MS = 300
-private val HomeHeaderEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HomeTopBar(
-    topBar: com.musicplayer.data.TopBarSettings,
-    scrollBehavior: TopAppBarScrollBehavior,
-    isSearching: Boolean,
-    isSelectionMode: Boolean,
-    selectedCount: Int,
-    sortedSongsCount: Int,
-    searchResultsCount: Int,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    onSearchFocusChange: (Boolean) -> Unit,
-    onSearchClose: () -> Unit,
-    onClearSearch: () -> Unit,
-    onClearSelection: () -> Unit,
-    onSelectAll: () -> Unit,
-    onDeleteSelected: () -> Unit,
-    menuState: LiquidGlassMenuState,
-    onMenuToggle: () -> Unit
-) {
-    val font = LocalAppFontFamily.current
-    val scheme = MaterialTheme.colorScheme
-    val mode = when {
-        isSelectionMode -> HomeTopBarMode.Selection
-        isSearching -> HomeTopBarMode.Search
-        else -> HomeTopBarMode.Library
-    }
-
-    // Базовый цвет шапки: в покое = surface (как у списка), в поиске/выборе — тональный.
-    val baseColor by animateColorAsState(
-        targetValue = when (mode) {
-            HomeTopBarMode.Selection -> scheme.secondaryContainer
-            HomeTopBarMode.Search -> scheme.surfaceContainer
-            HomeTopBarMode.Library -> scheme.surface
-        },
-        animationSpec = tween(HOME_HEADER_MOTION_MS, easing = HomeHeaderEasing),
-        label = "Library header color"
-    )
-    val tonalColor = scheme.surfaceContainer
-
-    // Высота сворачиваемой части (заголовка) — чтобы scrollBehavior знал, на сколько «схлопывать».
-    var titleHeightPx by remember { mutableIntStateOf(0) }
-    val collapseLimit = -titleHeightPx.toFloat() // читаем в композиции, чтобы SideEffect перезапускался
-    SideEffect {
-        if (scrollBehavior.state.heightOffsetLimit != collapseLimit) {
-            scrollBehavior.state.heightOffsetLimit = collapseLimit
-        }
-    }
-
-    // Уходя из режима «Медиатека» (поиск/выбор), полностью разворачиваем шторку —
-    // иначе после выхода заголовок возвращался наполовину подрезанным.
-    LaunchedEffect(mode) {
-        if (mode != HomeTopBarMode.Library) {
-            scrollBehavior.state.heightOffset = 0f
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                // Подложка проявляется плавно вместе с прокруткой (читаем состояние в фазе рисования,
-                // поэтому без перекомпозиции на каждый кадр).
-                val fraction = if (mode == HomeTopBarMode.Library) {
-                    scrollBehavior.state.overlappedFraction.coerceIn(0f, 1f)
-                } else 0f
-                drawRect(lerp(baseColor, tonalColor, fraction))
-            }
-    ) {
-        // Системные отступы применяем один раз, чтобы оба режима делили верхний край.
-        Column(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
-            AnimatedContent(
-                targetState = isSelectionMode,
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.TopStart,
-                transitionSpec = {
-                    fadeIn(tween(180, delayMillis = 60))
-                        .togetherWith(fadeOut(tween(90)))
-                        .using(SizeTransform(clip = true) { _, _ ->
-                            tween(HOME_HEADER_MOTION_MS, easing = HomeHeaderEasing)
-                        })
-                },
-                label = "Library header mode"
-            ) { selecting ->
-                if (selecting) {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                "Выбрано: $selectedCount",
-                                fontFamily = font,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        navigationIcon = {
-                            IconButton(onClick = onClearSelection) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Отменить выбор")
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = onSelectAll) {
-                                Icon(Icons.Rounded.SelectAll, contentDescription = "Выбрать все")
-                            }
-                            IconButton(onClick = onDeleteSelected) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Удалить выбранные треки")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            navigationIconContentColor = scheme.onSecondaryContainer,
-                            titleContentColor = scheme.onSecondaryContainer,
-                            actionIconContentColor = scheme.onSecondaryContainer
-                        ),
-                        windowInsets = WindowInsets(0, 0, 0, 0)
-                    )
-                } else {
-                    Column {
-                        // Заголовок: плавно уезжает вверх при прокрутке, скрывается в режиме поиска.
-                        AnimatedVisibility(
-                            visible = mode == HomeTopBarMode.Library,
-                            enter = expandVertically(tween(HOME_HEADER_MOTION_MS, easing = HomeHeaderEasing)) + fadeIn(tween(180)),
-                            exit = shrinkVertically(tween(HOME_HEADER_MOTION_MS, easing = HomeHeaderEasing)) + fadeOut(tween(120))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .layout { measurable, constraints ->
-                                        val placeable = measurable.measure(constraints)
-                                        val offset = scrollBehavior.state.heightOffset.roundToInt()
-                                        val height = (placeable.height + offset).coerceAtLeast(0)
-                                        layout(placeable.width, height) {
-                                            placeable.placeRelative(0, offset)
-                                        }
-                                    }
-                                    .clipToBounds()
-                            ) {
-                                HomeTitleRow(
-                                    title = topBar.titleText.ifBlank { "Медиатека" },
-                                    menuState = menuState,
-                                    onMenuToggle = onMenuToggle,
-                                    font = font,
-                                    modifier = Modifier
-                                        // Material 3 Expressive (Android 16): заголовок не «срезается»
-                                        // верхней границей, а растворяется и мягко сжимается к низу
-                                        // строки. Состояние читается в фазе отрисовки, поэтому
-                                        // перекомпозиции на каждый кадр прокрутки не происходит.
-                                        .graphicsLayer {
-                                            val limit = scrollBehavior.state.heightOffsetLimit
-                                            val fraction = if (limit >= 0f) 0f
-                                            else (scrollBehavior.state.heightOffset / limit).coerceIn(0f, 1f)
-                                            alpha = (1f - fraction * 2.4f).coerceIn(0f, 1f)
-                                            val scale = 1f - 0.15f * fraction
-                                            scaleX = scale
-                                            scaleY = scale
-                                            transformOrigin = TransformOrigin(0f, 1f)
-                                        }
-                                        .onSizeChanged { titleHeightPx = it.height }
-                                )
-                            }
-                        }
-
-                        // Капсула поиска — закреплена сверху, не участвует в сворачивании.
-                        HomeSearchCapsule(
-                            query = searchQuery,
-                            trackCount = sortedSongsCount,
-                            isSearching = isSearching,
-                            onQueryChange = onSearchQueryChange,
-                            onFocusChange = onSearchFocusChange,
-                            onClose = onSearchClose,
-                            onClear = onClearSearch,
-                            font = font
-                        )
-                        AnimatedVisibility(visible = isSearching && searchQuery.isNotBlank()) {
-                            Text(
-                                text = "Найдено: $searchResultsCount ${pluralTracks(searchResultsCount)}",
-                                modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = font,
-                                color = scheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeTitleRow(
-    title: String,
-    menuState: LiquidGlassMenuState,
-    onMenuToggle: () -> Unit,
-    font: FontFamily,
-    modifier: Modifier = Modifier
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-            color = scheme.onSurface,
-            fontFamily = font,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        FilledTonalIconButton(
-            onClick = onMenuToggle,
-            modifier = Modifier
-                .size(40.dp)
-                .liquidGlassAnchor(menuState),
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = scheme.surfaceContainerHigh,
-                contentColor = scheme.onSurfaceVariant
-            )
-        ) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "Меню медиатеки")
-        }
-    }
-}
-
-/**
- * Капсула поиска в стиле Material 3: 48dp, полностью скруглённая, surfaceContainerHigh.
- * Это настоящее поле ввода — фокус на нём включает режим поиска.
- */
-@Composable
-private fun HomeSearchCapsule(
-    query: String,
-    trackCount: Int,
-    isSearching: Boolean,
-    onQueryChange: (String) -> Unit,
-    onFocusChange: (Boolean) -> Unit,
-    onClose: () -> Unit,
-    onClear: () -> Unit,
-    font: FontFamily
-) {
-    val scheme = MaterialTheme.colorScheme
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-
-    BasicTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        textStyle = TextStyle(color = scheme.onSurface, fontFamily = font, fontSize = 16.sp),
-        cursorBrush = SolidColor(scheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = {
-            keyboard?.hide()
-            focusManager.clearFocus()
-        }),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(48.dp)
-            .onFocusChanged { onFocusChange(it.isFocused) },
-        decorationBox = { innerTextField ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(50))
-                    .background(scheme.surfaceContainerHigh),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isSearching) {
-                    IconButton(onClick = onClose, modifier = Modifier.padding(start = 4.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Закрыть поиск",
-                            tint = scheme.onSurface
-                        )
-                    }
-                } else {
-                    Icon(
-                        Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(start = 16.dp, end = 12.dp)
-                            .size(24.dp)
-                    )
-                }
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "Поиск в медиатеке ($trackCount ${pluralTracks(trackCount)})...",
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = font,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    innerTextField()
-                }
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = onClear) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Очистить запрос",
-                            tint = scheme.onSurfaceVariant
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.width(16.dp))
-                }
-            }
-        }
-    )
-}
-
-/** Ряд быстрых действий над списком: «Перемешать» + текущая сортировка. */
-@Composable
-private fun LibraryActionsRow(
-    sortOrder: com.musicplayer.data.SortOrder,
-    onShuffle: () -> Unit,
-    onSort: () -> Unit
-) {
-    val scheme = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    val sortOption = librarySortOptions.first { it.order == sortOrder }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilledTonalButton(
-            onClick = onShuffle,
-            modifier = Modifier.height(40.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer
-            )
-        ) {
-            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Перемешать", fontFamily = font, fontWeight = FontWeight.Medium)
-        }
-        AssistChip(
-            onClick = onSort,
-            modifier = Modifier.height(40.dp),
-            label = { Text(sortOption.title, fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            shape = RoundedCornerShape(50),
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = scheme.surfaceContainerHigh,
-                labelColor = scheme.onSurface,
-                leadingIconContentColor = scheme.onSurfaceVariant
-            ),
-            border = null
-        )
     }
 }
