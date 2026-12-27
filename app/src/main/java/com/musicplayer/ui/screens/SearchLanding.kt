@@ -81,7 +81,7 @@ internal fun SearchLanding(
         modifier = Modifier.fillMaxSize().testTag("search_landing")) {
         if (term.isNotEmpty()) {
             item(key = "submit") {
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.large)
                     .clickable(role = Role.Button) { onSearch(term) }
                     .heightIn(min = 60.dp).padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -96,13 +96,14 @@ internal fun SearchLanding(
         }
         if (matchingArtists.isNotEmpty()) {
             item(key = "artists") {
-                Text("Ваши исполнители", modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                Text("Ваши исполнители", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     fontFamily = font, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 key(term) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
                         items(matchingArtists, key = { it.name }) { artist ->
-                            Column(Modifier.width(90.dp).clip(MaterialTheme.shapes.large)
+                            Column(Modifier.width(90.dp).clip(MaterialTheme.shapes.small)
                                 .clickable(role = Role.Button, onClickLabel = "Найти треки") { onSearch(artist.name) }
                                 .padding(vertical = 2.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -126,7 +127,7 @@ internal fun SearchLanding(
         }
         if (matchingHistory.isNotEmpty()) {
             item(key = "history") {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Недавние запросы", fontFamily = font, fontSize = 19.sp, lineHeight = 24.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     TextButton(onClick = onClearHistory) {
@@ -139,7 +140,7 @@ internal fun SearchLanding(
             }
         } else if (term.isBlank() && matchingArtists.isEmpty()) {
             item(key = "first_search") {
-                Column(Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 12.dp),
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     SearchRecord()
                     Text("Найдите свою музыку", Modifier.padding(top = 16.dp), fontFamily = font,

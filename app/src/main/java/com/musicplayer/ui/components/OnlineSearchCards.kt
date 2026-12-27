@@ -86,6 +86,8 @@ internal fun OnlineTrackCard(
     onDownload: () -> Unit,
     onAdd: () -> Unit,
     onCancel: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    inDownloads: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
@@ -101,10 +103,10 @@ internal fun OnlineTrackCard(
         DownloadState.Pending -> "В очереди"
         is DownloadState.Progress -> if (download.percent > 0) "Загрузка ${download.percent}%" else "Загрузка…"
         is DownloadState.Done -> if (isSaved) null else "Файл скачан"
-        DownloadState.Idle -> null
+        DownloadState.Idle -> if (inDownloads && !isSaved) "Не скачано" else null
     }
     Row(
-        Modifier.fillMaxWidth().testTag("online_track_${song.downloadUrl}")
+        modifier.fillMaxWidth().testTag("online_track_${song.downloadUrl}")
             .animateContentSize(tween(190)).clip(RoundedCornerShape(18.dp))
             .background(background)
             .combinedClickable(
@@ -196,7 +198,7 @@ private fun TrackDownloadButton(
 @Composable
 internal fun SearchHistoryRow(query: String, onClick: () -> Unit, onRemove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(MaterialTheme.shapes.medium)
         .clickable(role = Role.Button, onClickLabel = "Повторить поиск", onClick = onClick)
         .heightIn(min = 60.dp).padding(start = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -291,7 +293,7 @@ internal fun OnlineDownloadsSheet(state: OnlineSearchUiState, actions: OnlineSea
             }
             items(songs, key = { it.downloadUrl }) { song ->
                 OnlineTrackCard(song, state.downloads[song.downloadUrl] ?: DownloadState.Idle,
-                    isSaved = song.downloadUrl in state.savedUrls,
+                    isSaved = song.downloadUrl in state.savedUrls, inDownloads = true,
                     isCurrent = song.downloadUrl == state.currentUrl, isPlaying = state.isPlaying,
                     onClick = { actions.onPlay(song) }, onDownload = { actions.onDownload(song) },
                     onAdd = { actions.onAdd(song) }, onCancel = { actions.onCancelDownload(song.downloadUrl) })
@@ -305,10 +307,11 @@ internal fun OnlineAlbumResults(albums: List<OnlineAlbumSummary>, onOpen: (Onlin
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        Text("Альбомы", fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = font)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Альбомы", modifier = Modifier.padding(horizontal = 16.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = font)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(albums, key = { it.albumUrl }) { album ->
-                Column(Modifier.width(128.dp).clip(MaterialTheme.shapes.medium)
+                Column(Modifier.width(128.dp).clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                     .clickable(role = Role.Button, onClickLabel = "Открыть альбом") { onOpen(album) }
                     .testTag("online_album_${album.albumUrl}")) {
                     OnlineArtwork(album.coverUrl, album.title, Modifier.fillMaxWidth().aspectRatio(1f))

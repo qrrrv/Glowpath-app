@@ -196,6 +196,7 @@ class OnlineSearchScreenTest {
                 .map { SearchArtist(it, null) },
             history = listOf("Спутник", "Тише города", "Северный берег", "Тёплый свет"),
         ), darkTheme = AppTheme.NEON)
+        compose.onNodeWithText("Поиск").assertIsDisplayed()
         capture("phone-artists")
         compose.runOnIdle { assertTrue(searches.isEmpty()) }
         compose.onNodeWithText("Новая волна").performClick()
@@ -228,6 +229,7 @@ class OnlineSearchScreenTest {
             downloads = mapOf(first.downloadUrl to DownloadState.Done("/music/one.mp3"),
                 third.downloadUrl to DownloadState.Progress(42)),
         ), darkTheme = AppTheme.NEON)
+        compose.onNodeWithText("Все").assertIsSelected()
         capture("phone-results")
         compose.onNodeWithContentDescription("Отменить загрузку: ${third.title}").performClick()
         compose.onNodeWithTag("online_album_${albums.first().albumUrl}").performClick()
@@ -260,6 +262,14 @@ class OnlineSearchScreenTest {
         capture("first-search")
         compose.onNodeWithText("Начать поиск").performClick()
         compose.onNodeWithTag("online_query").assertIsFocused()
+    }
+
+    @Test fun emptyDownloadFilterCanReturnToAllResults() {
+        show(results().copy(downloads = emptyMap(), savedUrls = emptySet()))
+        compose.onNodeWithText("Скачано").performClick()
+        compose.onNodeWithText("Показать все").performClick()
+        compose.onNodeWithText("Все").assertIsSelected()
+        card(first).assertIsDisplayed()
     }
 
     @Test fun renderDarkLanding() {

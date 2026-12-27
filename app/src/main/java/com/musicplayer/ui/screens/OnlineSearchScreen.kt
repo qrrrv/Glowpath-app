@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.musicplayer.ui.screens
 
@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -182,7 +183,7 @@ internal fun OnlineSearchContent(
     val bottomSpace = LocalBottomChromeHeight.current + BottomChromeExtraSpace
     val editing = state.query.trim() != state.submittedQuery
     val page = if (editing) OnlineSearchState.Idle else state.result
-    val imeVisible = WindowInsets.isImeVisible
+    val imeVisible = fieldFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     LaunchedEffect(state.submittedQuery, state.result is OnlineSearchState.Loading) {
         selectedUrls = emptySet()
@@ -227,7 +228,7 @@ internal fun OnlineSearchContent(
             ) {
                 Column(Modifier.widthIn(max = 688.dp).fillMaxWidth()) {
                     AnimatedVisibility(
-                        visible = page == OnlineSearchState.Idle && state.query.isBlank() && !fieldFocused && !imeVisible,
+                        visible = page == OnlineSearchState.Idle && state.query.isBlank() && !fieldFocused,
                         enter = expandVertically(tween(190)) + fadeIn(tween(160)),
                         exit = shrinkVertically(tween(170)) + fadeOut(tween(100)),
                     ) { SearchHeading() }
@@ -271,7 +272,7 @@ internal fun OnlineSearchContent(
                             )
                         }
                     }
-                    if (page is OnlineSearchState.Success && songs.isNotEmpty() && !imeVisible) {
+                    if (page is OnlineSearchState.Success && songs.isNotEmpty()) {
                         SearchFilterBar(filter, backdrop) { next ->
                             if (next != filter) {
                                 selectedUrls = emptySet()
@@ -296,7 +297,8 @@ internal fun OnlineSearchContent(
                 },
                 label = "searchContent",
             ) { result ->
-                val contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 6.dp,
+                // Horizontal carousels scroll to the screen edge. Only their first and last items need a gutter.
+                val contentPadding = PaddingValues(top = padding.calculateTopPadding() + 6.dp,
                     bottom = if (imeVisible) 24.dp else bottomSpace + 16.dp)
                 when (result) {
                     OnlineSearchState.Idle -> SearchLanding(
@@ -331,7 +333,7 @@ internal fun OnlineSearchContent(
                                 item(key = "summary") {
                                     Text(onlineTrackCount(visibleSongs.size), fontSize = 20.sp,
                                         fontWeight = FontWeight.Bold, fontFamily = font,
-                                        modifier = Modifier.padding(vertical = 6.dp))
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                                 }
                             }
                             items(visibleSongs, key = { it.downloadUrl }, contentType = { "track" }) { song ->
@@ -344,6 +346,7 @@ internal fun OnlineSearchContent(
                                     onLongClick = { toggleSelection(song.downloadUrl) },
                                     onDownload = { actions.onDownload(song) }, onAdd = { actions.onAdd(song) },
                                     onCancel = { actions.onCancelDownload(song.downloadUrl) },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
                             if (visibleSongs.isEmpty() && filter != SearchFilter.All) {
@@ -355,7 +358,7 @@ internal fun OnlineSearchContent(
                             if (visibleSongs.isNotEmpty() && !selectionMode) {
                                 item(key = "selection_hint") {
                                     Text("Удерживайте трек, чтобы выбрать несколько.",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                                         style = MaterialTheme.typography.bodySmall, fontFamily = font,
                                         color = colors.onSurfaceVariant)
                                 }
@@ -389,7 +392,7 @@ private fun SearchLoading(contentPadding: PaddingValues) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
     LazyColumn(contentPadding = contentPadding, verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()) {
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
