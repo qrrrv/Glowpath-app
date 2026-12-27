@@ -1,3 +1,8 @@
 Glowpath includes RuneBackdrop.kt from LiquidDroid Portable.
 https://github.com/NiladriHazra/LiquidDroid/tree/bea01534535a51bc8d9e0f2c680c5a12ee4fa8cb/library/portable
 Distributed under the Apache License, Version 2.0 (see LICENSE.txt).
+
+Modified for Glowpath: only the source recorder and sampling grid are used.
+The dock's foreground optics and motion adapt the tab lens profile from Glasmio,
+the Compose dependency used by LiquidDroid's LiquidDock (Apache License 2.0).
+https://github.com/NEORUAA/Glasmio/tree/53cd0dd45f6cd39244bfd060a06a675632c2bcb1

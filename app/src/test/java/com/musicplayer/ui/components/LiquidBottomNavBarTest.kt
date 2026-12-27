@@ -22,11 +22,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.musicplayer.ui.theme.LocalAppFontFamily
 import dev.liquiddroid.portable.rememberRuneBackdrop
 import dev.liquiddroid.portable.runeSource
 import kotlinx.coroutines.launch
@@ -50,7 +48,6 @@ class LiquidBottomNavBarTest {
         compose.setContent {
             MaterialTheme(colorScheme = if (light) lightColorScheme() else darkColorScheme()) {
                 CompositionLocalProvider(
-                    LocalAppFontFamily provides FontFamily.SansSerif,
                     LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
                     LocalDensity provides Density(LocalDensity.current.density, scale),
                 ) {
@@ -83,6 +80,19 @@ class LiquidBottomNavBarTest {
         compose.onNodeWithText("Альбомы").performClick().assertIsSelected()
         compose.runOnIdle { assertEquals(listOf(1, 1), requests) }
         capture("dark")
+    }
+
+    @Test @Config(sdk = [33])
+    fun longPressPreviewsTheLensWithoutChangingPageUntilRelease() {
+        show()
+        val search = compose.onNodeWithText("Поиск")
+        search.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Главная").assertIsSelected()
+        compose.runOnIdle { assertEquals(emptyList<Int>(), requests) }
+        search.performTouchInput { up() }
+        search.assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(2), requests) }
     }
 
     @Test fun draggingAcrossAllTabsCommitsOnceAndCancelDoesNotNavigate() {

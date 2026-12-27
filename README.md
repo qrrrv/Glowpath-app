@@ -80,7 +80,7 @@
 
 В настройках доступны готовые темы и редактирование своей палитры. Можно менять шрифт, размеры текста, скругления и анимации. Выше показана часть цветовых наборов из приложения; итоговый вид также зависит от выбранного стиля интерфейса.
 
-Нижняя панель использует [LiquidDroid Portable](https://github.com/NiladriHazra/LiquidDroid/tree/bea01534535a51bc8d9e0f2c680c5a12ee4fa8cb/library/portable) под [лицензией Apache 2.0](app/src/main/assets/third_party/liquiddroid/LICENSE.txt).
+Линзу нижней панели можно перетаскивать между вкладками. Пока палец на панели, она преломляет обложки, значки и текст. В основе эффекта — [Glasmio](https://github.com/NEORUAA/Glasmio/tree/53cd0dd45f6cd39244bfd060a06a675632c2bcb1) и [LiquidDroid Portable](https://github.com/NiladriHazra/LiquidDroid/tree/bea01534535a51bc8d9e0f2c680c5a12ee4fa8cb/library/portable) под [лицензией Apache 2.0](app/src/main/assets/third_party/liquiddroid/LICENSE.txt).
 
 ## Если что-то непонятно
 
