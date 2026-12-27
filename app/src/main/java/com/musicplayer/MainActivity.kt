@@ -30,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,10 +87,11 @@ import com.musicplayer.ui.screens.*
 import com.musicplayer.ui.theme.*
 import com.musicplayer.viewmodel.MusicViewModel
 import com.musicplayer.viewmodel.OnlineSearchViewModel
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
 import coil.size.Size as CoilSize
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 class MainActivity : ComponentActivity() {
@@ -233,30 +233,15 @@ fun MusicPlayerApp(
             keyboard?.hide()
         }
     }
-    var requestedRootRoute by rememberSaveable { mutableStateOf(rootRouteOrder.first()) }
-    var animateRootTabRequest by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { rootRouteOrder.size })
-    val rootTabAnimationSpec = remember { TabPagerTransition.snapSpec }
-    val currentRootIndex by remember(pagerState) {
-        derivedStateOf {
-            (if (pagerState.isScrollInProgress) pagerState.targetPage else pagerState.currentPage)
-                .coerceIn(0, rootRouteOrder.lastIndex)
-        }
-    }
-    val currentRootRoute by remember {
-        derivedStateOf { rootRouteOrder[currentRootIndex] }
-    }
-    val rootPagerPosition by remember(pagerState) {
-        derivedStateOf {
-            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                .coerceIn(0f, rootRouteOrder.lastIndex.toFloat())
-        }
-    }
+    val tabScope = rememberCoroutineScope()
+    val dockBackdrop = rememberRuneBackdrop()
 
+    // A tab request is an event. Remembering the last requested route can swallow
+    // a tap on that same tab after a swipe, or replay it on return from the player.
     fun openRootTab(dest: String, animate: Boolean = true) {
-        if (dest !in rootRouteOrder) return
-        requestedRootRoute = dest
-        animateRootTabRequest = animate
+        val target = rootRouteOrder.indexOf(dest)
+        if (target < 0) return
         if (route != "root_tabs") {
             navController.navigate("root_tabs") {
                 popUpTo("root_tabs") { saveState = true }
@@ -264,24 +249,9 @@ fun MusicPlayerApp(
                 restoreState = true
             }
         }
-    }
-
-    LaunchedEffect(route, requestedRootRoute, animateRootTabRequest) {
-        if (route == "root_tabs") {
-            val targetIndex = rootRouteOrder.indexOf(requestedRootRoute)
-            if (targetIndex >= 0 && (
-                targetIndex != pagerState.currentPage ||
-                    abs(pagerState.currentPageOffsetFraction) > 0.001f
-            )) {
-                if (animateRootTabRequest) {
-                    pagerState.animateScrollToPage(
-                        page = targetIndex,
-                        animationSpec = rootTabAnimationSpec
-                    )
-                } else {
-                    pagerState.scrollToPage(targetIndex)
-                }
-            }
+        tabScope.launch {
+            if (animate) pagerState.animateScrollToPage(target, animationSpec = TabPagerTransition.snapSpec)
+            else pagerState.scrollToPage(target)
         }
     }
 
@@ -434,7 +404,7 @@ fun MusicPlayerApp(
                 onAlbumPlaybackStarted = { if (settings.playerOpenMode == 0) navigateToPlayer() },
                 onSettingsClick = { navController.navigate("settings") },
                 bottomChromeHeight = bottomChromeHeight,
-                modifier = Modifier.fillMaxSize().then(
+                modifier = Modifier.fillMaxSize().runeSource(dockBackdrop).then(
                     if (route != "root_tabs") Modifier.clearAndSetSemantics {} else Modifier
                 )
             )
@@ -659,8 +629,6 @@ fun MusicPlayerApp(
             }
         }
 
-        val bottomChromeRoute = currentRootRoute
-
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -710,9 +678,9 @@ fun MusicPlayerApp(
                 ) { it } + fadeOut(tween(180))
             ) {
                 AppBottomNavBar(
-                    currentRoute  = bottomChromeRoute,
-                    pagePosition = if (route == "root_tabs" || route == "player") rootPagerPosition else null,
-                    onNavigate    = { dest -> openRootTab(dest) }
+                    pagerState = pagerState,
+                    backdrop = dockBackdrop,
+                    onNavigate = { index -> openRootTab(rootRouteOrder[index]) }
                 )
             }
         }

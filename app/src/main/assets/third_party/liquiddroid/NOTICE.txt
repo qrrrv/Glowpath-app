@@ -1,0 +1,3 @@
+Glowpath includes RuneBackdrop.kt from LiquidDroid Portable.
+https://github.com/NiladriHazra/LiquidDroid/tree/bea01534535a51bc8d9e0f2c680c5a12ee4fa8cb/library/portable
+Distributed under the Apache License, Version 2.0 (see LICENSE.txt).

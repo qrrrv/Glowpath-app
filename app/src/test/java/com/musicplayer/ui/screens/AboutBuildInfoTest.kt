@@ -53,14 +53,15 @@ class AboutBuildInfoTest {
         assertTrue(build.diagnostics().contains("Ревизия: Не указана"))
     }
 
-    @Config(sdk = [26])
+    @Config(sdk = [33])
     @Test fun diagnosticsWorkOnTheMinimumSupportedAndroid() {
         val context = RuntimeEnvironment.getApplication()
         val build = readAppBuildInfo(context)
         @Suppress("DEPRECATION")
         val expectedCode = context.packageManager.getPackageInfo(context.packageName, 0).versionCode.toLong()
         assertEquals(expectedCode, build.versionCode)
-        assertEquals(26, build.androidSdk)
+        assertEquals(33, build.androidSdk)
+        assertEquals(33, build.minSdk)
         assertTrue(build.diagnostics().contains("Пакет: ${context.packageName}"))
     }
 }

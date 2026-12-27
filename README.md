@@ -5,7 +5,7 @@
   <p>Android-плеер для музыки на устройстве:<br/>медиатека, очередь, тексты песен и оформление под тебя.</p>
   <p>
     <a href="https://github.com/qrrrv/Glowpath-app/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/qrrrv/Glowpath-app/build.yml?branch=main&amp;style=flat-square&amp;label=build" alt="Статус сборки main" /></a>
-    <img src="https://img.shields.io/badge/Android-8.0%2B-81C784?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 8.0 и новее" />
+    <img src="https://img.shields.io/badge/Android-13%2B-81C784?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 13 и новее" />
     <img src="https://img.shields.io/badge/Kotlin-2.0.21-A78BFA?style=flat-square&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin 2.0.21" />
     <img src="https://img.shields.io/badge/Compose-Material%203-FE385E?style=flat-square" alt="Jetpack Compose и Material 3" />
   </p>
@@ -48,7 +48,7 @@
 1. Открой **[Actions → Build APK](https://github.com/qrrrv/Glowpath-app/actions/workflows/build.yml)**.
 2. Выбери завершившуюся сборку ветки `main` с зелёной отметкой.
 3. В разделе **Artifacts** скачай **GlowPath-release**. Для скачивания артефактов нужен вход в GitHub.
-4. Распакуй ZIP и установи находящийся внутри APK на устройство с **Android 8.0 или новее**.
+4. Распакуй ZIP и установи находящийся внутри APK на устройство с **Android 13 или новее**.
 
 **Release** подходит для обычного использования и оценки плавности. **GlowPath-debug** — отладочная сборка для разработки.
 
@@ -60,6 +60,7 @@
 
 | Действие | Как сделать |
 | --- | --- |
+| Сменить раздел | Нажми вкладку на стеклянной панели, проведи по ней пальцем или смахни страницу. |
 | Найти трек в своей библиотеке | Нажми лупу в верхней панели медиатеки. |
 | Открыть альбом или плейлист | Перейди во вкладку «Альбомы» и нажми обложку. Кнопка на обложке сразу начинает воспроизведение. |
 | Развернуть плеер | Нажми на мини-плеер над нижней навигацией. |
@@ -78,6 +79,8 @@
 </p>
 
 В настройках доступны готовые темы и редактирование своей палитры. Можно менять шрифт, размеры текста, скругления и анимации. Выше показана часть цветовых наборов из приложения; итоговый вид также зависит от выбранного стиля интерфейса.
+
+Нижняя панель использует [LiquidDroid Portable](https://github.com/NiladriHazra/LiquidDroid/tree/bea01534535a51bc8d9e0f2c680c5a12ee4fa8cb/library/portable) под [лицензией Apache 2.0](app/src/main/assets/third_party/liquiddroid/LICENSE.txt).
 
 ## Если что-то непонятно
 

@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.musicplayer"
-        minSdk = 26 // Как ты просил изначально
+        minSdk = 33
         targetSdk = 36
         versionCode = 8
         versionName = "1.0-http"
