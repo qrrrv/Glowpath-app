@@ -68,6 +68,7 @@ internal fun Modifier.dockGlass(
             clip = true
             renderEffect = BlurEffect(grid.blur, grid.blur, TileMode.Clamp)
         }
+        val artwork = obtainGraphicsLayer()
         val texture = obtainGraphicsLayer()
         var lastX = Float.NaN
         var lastLift = Float.NaN
@@ -102,13 +103,16 @@ internal fun Modifier.dockGlass(
                     }
                 }
             }
+            // Use DrawScope.record for drawContent, so Compose redirects its canvas
+            // to the tab layer and preserves the original, unpadded layout size.
+            artwork.record { this@onDrawWithContent.drawContent() }
             texture.record(this, layoutDirection, textureSize) {
                 clipRect(bottom = height.toFloat()) {
                     scale(grid.step, grid.step, Offset.Zero) {
                         translate(-grid.pad.toFloat(), -grid.pad.toFloat()) { drawLayer(page) }
                     }
                 }
-                translate(padding.x, height + padding.y) { this@onDrawWithContent.drawContent() }
+                translate(padding.x, height + padding.y) { drawLayer(artwork) }
             }
             // RenderEffect snapshots uniforms. Keep it until the lens actually moves.
             if (lastX != x || lastLift != press) {
@@ -202,6 +206,10 @@ half4 main(float2 uv) {
     float3 base = glaze(raw, h);
     float3 body = base + specular(bar, 0.0);
     float3 ink = mix(float3(0.035), float3(0.99), night);
+    // A soft keyline separates small glyphs from bright album artwork.
+    float2 halo = unitPx * float2(0.75, 0.90);
+    float shade = glyph(uv - halo) + glyph(uv + float2(halo.x, -halo.y));
+    body *= 1.0 - 0.16 * shade * night;
     float3 color = mix(body, ink, glyph(uv));
     if (mask > 0.0) {
         // The moving lens displaces the background and the tab artwork in opposite
@@ -223,6 +231,8 @@ half4 main(float2 uv) {
             alpha.r = glyph(origin - shift);
             alpha.b = glyph(origin + shift);
         }
+        float shadowAlpha = glyph(origin - halo) + glyph(origin + float2(halo.x, -halo.y));
+        face *= 1.0 - 0.25 * shadowAlpha * night;
         float3 tinted = mix(face, accent, alpha);
         color = mix(color, tinted, mask);
     } else {
