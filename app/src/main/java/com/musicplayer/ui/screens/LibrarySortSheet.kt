@@ -1,7 +1,6 @@
 package com.musicplayer.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,27 +42,6 @@ internal val librarySortOptions = listOf(
     LibrarySortOption(SortOrder.DURATION, "По длительности", "От коротких треков к длинным", Icons.Rounded.Schedule),
     LibrarySortOption(SortOrder.DATE_ADDED, "По дате добавления", "Сначала недавно добавленные", Icons.Rounded.NewReleases),
 )
-
-@Composable
-internal fun SettingsSortItem(sortOrder: SortOrder, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val option = librarySortOptions.first { it.order == sortOrder }
-    // Тот же вид, что у остальных пунктов настроек (Android 16 / Material 3 Expressive)
-    ListItem(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-        headlineContent = {
-            Text("Сортировка", color = colors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(option.title, color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
-        },
-        leadingContent = { SettingsLeadingIcon(icon = Icons.Rounded.Sort, tint = colors.primary) }
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

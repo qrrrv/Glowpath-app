@@ -554,6 +554,16 @@ fun MusicPlayerApp(
             }
 
             composable(
+                "sleep_timer",
+                enterTransition = { AnimationsApplier.screenEnter(settings.screenTransitionAnim, settings.animParams) },
+                exitTransition = { AnimationsApplier.screenExit(settings.screenTransitionAnim, settings.animParams) },
+                popEnterTransition = { AnimationsApplier.screenPopEnter(settings.screenTransitionAnim, settings.animParams) },
+                popExitTransition = { AnimationsApplier.screenPopExit(settings.screenTransitionAnim, settings.animParams) }
+            ) {
+                SleepTimerScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+            }
+
+            composable(
                 "settings",
                 enterTransition      = { AnimationsApplier.screenEnter(settings.screenTransitionAnim, settings.animParams) },
                 exitTransition       = { AnimationsApplier.screenExit(settings.screenTransitionAnim, settings.animParams) },
@@ -566,6 +576,7 @@ fun MusicPlayerApp(
                     onTransitionsClick = { navController.navigate("transitions") },
                     onAnimationsClick  = { navController.navigate("animations") },
                     onStatsClick       = { navController.navigate("stats") },
+                    onSleepTimerClick  = { navController.navigate("sleep_timer") },
                     onEqualizerClick   = { navController.navigate("equalizer") },
                     onTopBarClick      = { navController.navigate("topbar_settings") },
                     onFontClick        = { navController.navigate("font_settings") },

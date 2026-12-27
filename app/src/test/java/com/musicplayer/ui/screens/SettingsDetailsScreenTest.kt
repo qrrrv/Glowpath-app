@@ -82,7 +82,7 @@ class SettingsDetailsScreenTest {
         themed(fontScale = fontScale) {
             Surface(Modifier.fillMaxSize()) {
                 Column(Modifier.padding(16.dp)) {
-                    SettingsSortItem(selected) { sheetVisible = true }
+                    SettingItem(sortEntry(selected)) { sheetVisible = true }
                 }
                 if (sheetVisible) {
                     LibrarySortSheet(selected, { selected = it; changes += it }, { sheetVisible = false })

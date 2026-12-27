@@ -9,15 +9,12 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -33,35 +30,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.window.DialogProperties
-import com.musicplayer.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicplayer.data.AppTheme
-import com.musicplayer.data.InterfaceStyle
 import com.musicplayer.data.PlayerSettings
 import com.musicplayer.data.RepeatMode
-import kotlin.math.roundToInt
 import com.musicplayer.ui.theme.*
 import com.musicplayer.ui.theme.LocalAppFontFamily
 import com.musicplayer.viewmodel.MusicViewModel
-import com.musicplayer.viewmodel.SleepTimerState
 import androidx.compose.ui.platform.LocalContext
-import java.io.File
-import java.io.FileOutputStream
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private data class ThemeGridEntry(
     val theme: AppTheme,
@@ -98,14 +81,13 @@ private data class TypographyStudioPreset(
     val apply: (PlayerSettings) -> PlayerSettings
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     viewModel: MusicViewModel,
     onBack: () -> Unit,
     onTransitionsClick: () -> Unit = {},
     onAnimationsClick: () -> Unit = {},
-    onSleepTimerClick: () -> Unit = {},
+    onSleepTimerClick: () -> Unit,
     onStatsClick: () -> Unit = {},
     onEqualizerClick: () -> Unit = {},
     onTopBarClick: () -> Unit = {},
@@ -118,299 +100,28 @@ fun SettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showTypographyStudio by remember { mutableStateOf(false) }
     var showSortSheet by rememberSaveable { mutableStateOf(false) }
-    var settingsQuery by rememberSaveable { mutableStateOf("") }
-    val selectedBuiltInFont = remember(settings.selectedFontId) {
-        AppFontList.firstOrNull { it.id == settings.selectedFontId } ?: DefaultAppFont
-    }
-
-    // Displayed font label
-    val fontLabel = when {
-        settings.customFontUri.isNotBlank() ->
-            File(settings.customFontUri).name.substringBeforeLast('.')
-        settings.selectedFontId == DefaultAppFontId -> "По умолчанию (${DefaultAppFont.displayName})"
-        else -> selectedBuiltInFont.displayName
-    }
-    val themeLabel = settings.theme.settingsLabel()
-    val interfaceLabel = if (settings.theme == AppTheme.MATERIAL_YOU) "Material You" else "Material 3"
-    val sleepTimerLabel = when {
-        sleepTimerState.isRunning && sleepTimerState.stopAfterTrack && sleepTimerState.remainingSeconds <= 0 ->
-            "После текущего трека"
-        sleepTimerState.isRunning ->
-            "Осталось ${formatSleepTimerDuration(sleepTimerState.remainingSeconds)}"
-        else -> "Таймер сна, затухание и действие по завершении"
-    }
+    val transitions by viewModel.transitionSettings.collectAsState()
     val appVersion = remember(context) { readAppBuildInfo(context).versionName }
-    val openFontPicker = onFontClick
-    val openAbout = onAboutClick
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.padding(start = 8.dp)
-                    ) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад")
-                    }
-                },
-                title = {
-                    Text(
-                        "Настройки",
-                        fontFamily = LocalAppFontFamily.current,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 22.sp
-                    )
-                },
-                actions = {
-                    IconButton(
-                        onClick = { showThemeDialog = true },
-                        modifier = Modifier.padding(end = 8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Palette, contentDescription = "Открыть темы")
-                    }
-                }
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            OutlinedTextField(
-                value = settingsQuery,
-                onValueChange = { settingsQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("Поиск настроек", fontFamily = LocalAppFontFamily.current) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (settingsQuery.isNotEmpty()) {
-                        IconButton(onClick = { settingsQuery = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Очистить поиск")
-                        }
-                    }
-                },
-                shape = CircleShape,
-                colors = OutlinedTextFieldDefaults.colors(
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedBorderColor = Color.Transparent,
-                    focusedBorderColor = Color.Transparent
-                )
-            )
-
-            if (settingsQuery.isNotBlank()) {
-                SettingsSearchResults(
-                    query = settingsQuery,
-                    onTheme = { showThemeDialog = true },
-                    onTypography = { showTypographyStudio = true },
-                    onFont = openFontPicker,
-                    onTopBar = onTopBarClick,
-                    onAnimations = onAnimationsClick,
-                    onTransitions = onTransitionsClick,
-                    onSleepTimer = onSleepTimerClick,
-                    onEqualizer = onEqualizerClick,
-                    onStats = onStatsClick,
-                    onAbout = openAbout,
-                    onSort = { showSortSheet = true },
-                    onShuffle = { viewModel.updateSettings(settings.copy(shuffleEnabled = !settings.shuffleEnabled)) },
-                    onWavySeekBar = { viewModel.updateSettings(settings.copy(useWavySeekBar = !settings.useWavySeekBar)) },
-                    onColoredButtons = { viewModel.updateSettings(settings.copy(coloredPlayerButtons = !settings.coloredPlayerButtons)) },
-                    onColoredQueuePanel = { viewModel.updateSettings(settings.copy(coloredQueuePanel = !settings.coloredQueuePanel)) }
-                )
+    SettingsHome(
+        settings = settings, timer = sleepTimerState, transitions = transitions, version = appVersion,
+        onBack = onBack, onUpdate = viewModel::updateSettings,
+        onOpen = { page ->
+            when (page) {
+                SettingsPage.Appearance -> showThemeDialog = true
+                SettingsPage.Typography -> showTypographyStudio = true
+                SettingsPage.Font -> onFontClick()
+                SettingsPage.Header -> onTopBarClick()
+                SettingsPage.Animations -> onAnimationsClick()
+                SettingsPage.Transitions -> onTransitionsClick()
+                SettingsPage.Sleep -> onSleepTimerClick()
+                SettingsPage.Equalizer -> onEqualizerClick()
+                SettingsPage.Sort -> showSortSheet = true
+                SettingsPage.Stats -> onStatsClick()
+                SettingsPage.About -> onAboutClick()
             }
-
-            SettingsSectionBlock(
-                title = "Персонализация",
-                visible = settingsQuery.isBlank()
-            ) {
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.Palette,
-                    iconBg = MaterialTheme.colorScheme.primary,
-                    title = "Внешний вид",
-                    subtitle = "Текущая тема: $themeLabel",
-                    onClick = { showThemeDialog = true }
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.FormatSize,
-                    iconBg = MaterialTheme.colorScheme.tertiary,
-                    title = "Типографика",
-                    subtitle = "Размер, контраст и превью текста",
-                    onClick = { showTypographyStudio = true }
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.TextFields,
-                    iconBg = MaterialTheme.colorScheme.secondary,
-                    title = "Шрифт",
-                    subtitle = fontLabel,
-                    onClick = openFontPicker
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.Tune,
-                    iconBg = MaterialTheme.colorScheme.primary,
-                    title = "Верхняя панель",
-                    subtitle = "Стиль, фон и поведение шапки",
-                    onClick = onTopBarClick
-                )
-            }
-
-            SettingsSectionBlock(
-                title = "Движение и атмосфера",
-                visible = settingsQuery.isBlank()
-            ) {
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.AutoAwesome,
-                    iconBg = MaterialTheme.colorScheme.primary,
-                    title = "Анимации",
-                    subtitle = "Плавность, ритм и поведение элементов",
-                    onClick = onAnimationsClick
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.SwapHoriz,
-                    iconBg = MaterialTheme.colorScheme.secondary,
-                    title = "Переходы",
-                    subtitle = "Кроссфейд и длительность смены треков",
-                    onClick = onTransitionsClick
-                )
-            }
-
-            SettingsSectionBlock(
-                title = "Воспроизведение",
-                visible = settingsQuery.isBlank()
-            ) {
-                SettingsSwitchItem(
-                    icon = Icons.Rounded.Shuffle,
-                    iconBg = MaterialTheme.colorScheme.secondary,
-                    title = "Перемешивание",
-                    subtitle = "Случайный порядок треков",
-                    checked = settings.shuffleEnabled,
-                    onCheckedChange = {
-                        viewModel.updateSettings(settings.copy(shuffleEnabled = it))
-                    }
-                )
-                SettingsGroupDivider()
-                SettingsSwitchItem(
-                    icon = Icons.Rounded.ShowChart,
-                    iconBg = MaterialTheme.colorScheme.primary,
-                    title = "Волнистый ползунок",
-                    subtitle = if (settings.useWavySeekBar) {
-                        "В плеере используется волнистый анимированный ползунок"
-                    } else {
-                        "В плеере используется обычный ползунок"
-                    },
-                    checked = settings.useWavySeekBar,
-                    onCheckedChange = {
-                        viewModel.updateSettings(settings.copy(useWavySeekBar = it))
-                    }
-                )
-                SettingsGroupDivider()
-                SettingsSwitchItem(
-                    icon = Icons.Rounded.Colorize,
-                    iconBg = MaterialTheme.colorScheme.tertiary,
-                    title = "Кнопки в цвет трека",
-                    subtitle = if (settings.coloredPlayerButtons) {
-                        "Кнопки плеера перекрашиваются в цвета текущей обложки"
-                    } else {
-                        "Кнопки плеера используют цвета темы"
-                    },
-                    checked = settings.coloredPlayerButtons,
-                    onCheckedChange = {
-                        viewModel.updateSettings(settings.copy(coloredPlayerButtons = it))
-                    }
-                )
-                SettingsGroupDivider()
-                SettingsSwitchItem(
-                    icon = Icons.Rounded.QueueMusic,
-                    iconBg = MaterialTheme.colorScheme.secondary,
-                    title = "Панель очереди в цвет трека",
-                    subtitle = if (settings.coloredQueuePanel) {
-                        "Нижняя панель «Очередь» подкрашивается в оттенок обложки"
-                    } else {
-                        "Панель очереди использует цвета темы"
-                    },
-                    checked = settings.coloredQueuePanel,
-                    onCheckedChange = {
-                        viewModel.updateSettings(settings.copy(coloredQueuePanel = it))
-                    }
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.Bedtime,
-                    iconBg = MaterialTheme.colorScheme.primary,
-                    title = "Таймер сна",
-                    subtitle = sleepTimerLabel,
-                    onClick = onSleepTimerClick
-                )
-                SettingsGroupDivider()
-                SettingsSortItem(
-                    sortOrder = settings.sortOrder,
-                    onClick = { showSortSheet = true }
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.GraphicEq,
-                    iconBg = MaterialTheme.colorScheme.tertiary,
-                    title = "Эквалайзер",
-                    subtitle = "Пресеты и настройка звучания",
-                    onClick = onEqualizerClick
-                )
-            }
-
-            SettingsSectionBlock(
-                title = "Сервис и информация",
-                visible = settingsQuery.isBlank()
-            ) {
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.BarChart,
-                    iconBg = MaterialTheme.colorScheme.secondary,
-                    title = "Статистика",
-                    subtitle = "История прослушивания и показатели библиотеки",
-                    onClick = onStatsClick
-                )
-                SettingsGroupDivider()
-                SettingsNavigationItem(
-                    icon = Icons.Rounded.Info,
-                    iconBg = MaterialTheme.colorScheme.tertiary,
-                    title = "О приложении",
-                    subtitle = "Glowpath · v$appVersion",
-                    onClick = openAbout
-                )
-                if (settings.customFontUri.isNotBlank()) {
-                    SettingsGroupDivider()
-                    SettingsNavigationItem(
-                        icon = Icons.Rounded.RestartAlt,
-                        iconBg = MaterialTheme.colorScheme.error,
-                        title = "Сбросить шрифт",
-                        subtitle = "Вернуть ${DefaultAppFont.displayName} по умолчанию",
-                        onClick = {
-                            viewModel.updateSettings(
-                                settings.copy(
-                                    customFontUri = "",
-                                    selectedFontId = DefaultAppFontId
-                                )
-                            )
-                        }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(32.dp))
-        }
-    }
+        },
+    )
 
     if (showSortSheet) {
         LibrarySortSheet(
@@ -441,149 +152,6 @@ fun SettingsScreen(
             onDismiss = { showTypographyStudio = false }
         )
     }
-
-
-
-}
-
-@Composable
-private fun SettingsOverviewCard(
-    themeLabel: String,
-    fontLabel: String,
-    interfaceLabel: String,
-    onThemeClick: () -> Unit,
-    onTypographyClick: () -> Unit,
-    onFontClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = colors.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            colors.outlineVariant.copy(alpha = 0.58f)
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    modifier = Modifier.size(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.primaryContainer
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.SettingsSuggest,
-                            contentDescription = null,
-                            tint = colors.onPrimaryContainer,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        "Material 3 настройки",
-                        color = colors.onSurface,
-                        fontFamily = font,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp
-                    )
-                    Text(
-                        "Секции собраны на спокойных surface-контейнерах, list items и мягких акцентах",
-                        color = colors.onSurfaceVariant,
-                        fontFamily = font,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SettingsInfoPill(
-                    icon = Icons.Rounded.Palette,
-                    label = "Тема",
-                    value = themeLabel,
-                    modifier = Modifier.weight(1f)
-                )
-                SettingsInfoPill(
-                    icon = Icons.Rounded.TextFields,
-                    label = "Шрифт",
-                    value = fontLabel,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            SettingsInfoPill(
-                icon = Icons.Rounded.DashboardCustomize,
-                label = "Стиль интерфейса",
-                value = interfaceLabel,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = onThemeClick,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Icon(Icons.Rounded.ColorLens, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Темы", fontFamily = font, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(
-                    onClick = onTypographyClick,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Icon(Icons.Rounded.TextFormat, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Текст", fontFamily = font, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            AssistChip(
-                onClick = onFontClick,
-                shape = RoundedCornerShape(18.dp),
-                label = {
-                    Text(
-                        "Выбрать другой шрифт",
-                        fontFamily = font,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        Icons.Rounded.UploadFile,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            )
-        }
-    }
 }
 
 @Composable
@@ -605,112 +173,6 @@ private fun SettingsToggleRow(
         trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) }
     )
 }
-
-@Composable
-private fun SettingsSearchResults(
-    query: String,
-    onTheme: () -> Unit,
-    onTypography: () -> Unit,
-    onFont: () -> Unit,
-    onTopBar: () -> Unit,
-    onAnimations: () -> Unit,
-    onTransitions: () -> Unit,
-    onSleepTimer: () -> Unit,
-    onEqualizer: () -> Unit,
-    onStats: () -> Unit,
-    onAbout: () -> Unit,
-    onSort: () -> Unit,
-    onShuffle: () -> Unit,
-    onWavySeekBar: () -> Unit,
-    onColoredButtons: () -> Unit,
-    onColoredQueuePanel: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val entries = listOf(
-        Triple("Внешний вид", "Тема и цветовая схема", Icons.Rounded.Palette) to onTheme,
-        Triple("Типографика", "Размер, контраст и превью текста", Icons.Rounded.FormatSize) to onTypography,
-        Triple("Шрифт", "Выбор шрифта приложения", Icons.Rounded.TextFields) to onFont,
-        Triple("Верхняя панель", "Стиль, фон и поведение шапки", Icons.Rounded.Tune) to onTopBar,
-        Triple("Анимации", "Плавность и поведение элементов", Icons.Rounded.AutoAwesome) to onAnimations,
-        Triple("Переходы", "Кроссфейд и смена треков", Icons.Rounded.SwapHoriz) to onTransitions,
-        Triple("Таймер сна", "Остановка после трека и затухание", Icons.Rounded.Bedtime) to onSleepTimer,
-        Triple("Эквалайзер", "Пресеты и настройка звучания", Icons.Rounded.GraphicEq) to onEqualizer,
-        Triple("Сортировка", "Название, исполнитель, альбом, длительность и дата добавления", Icons.Rounded.Sort) to onSort,
-        Triple("Перемешивание", "Случайный порядок треков", Icons.Rounded.Shuffle) to onShuffle,
-        Triple("Волнистый ползунок", "Анимированный seek bar в плеере", Icons.Rounded.ShowChart) to onWavySeekBar,
-        Triple("Кнопки в цвет трека", "Раскраска кнопок плеера под обложку", Icons.Rounded.Colorize) to onColoredButtons,
-        Triple("Панель очереди", "Подкраска панели очереди под цвет обложки", Icons.Rounded.QueueMusic) to onColoredQueuePanel,
-        Triple("Статистика", "История прослушивания", Icons.Rounded.BarChart) to onStats,
-        Triple("О приложении", "Glowpath и версия приложения", Icons.Rounded.Info) to onAbout
-    )
-    val needle = query.trim().lowercase()
-    val matches = entries.filter { (entry, _) ->
-        entry.first.lowercase().contains(needle) || entry.second.lowercase().contains(needle)
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Результаты поиска",
-            color = colors.primary,
-            fontFamily = LocalAppFontFamily.current,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .semantics { heading() }
-        )
-        if (matches.isEmpty()) {
-            Text(
-                text = "Ничего не найдено",
-                color = colors.onSurfaceVariant,
-                fontFamily = LocalAppFontFamily.current,
-                fontSize = 14.sp,
-                modifier = Modifier.padding(vertical = 12.dp)
-            )
-        } else {
-            SettingsSection {
-                matches.forEach { (entry, action) ->
-                    SettingsNavigationItem(
-                        icon = entry.third,
-                        iconBg = colors.primary,
-                        title = entry.first,
-                        subtitle = entry.second,
-                        onClick = action
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsSectionBlock(
-    title: String,
-    visible: Boolean = true,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    if (!visible) return
-    // Android 16 / Material 3 Expressive: маленький заголовок группы + сгруппированный список
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            color = colors.primary,
-            fontFamily = font,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.1.sp,
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .semantics { heading() }
-        )
-        SettingsSection(content = content)
-    }
-}
-
-/** Пункты в группе уже разделены зазором — отдельный разделитель не нужен. */
-@Composable
-private fun SettingsGroupDivider() = Unit
 
 @Composable
 fun ThemePickerDialog(
@@ -1335,7 +797,7 @@ private fun ThemeGridCard(
     }
 }
 
-private fun AppTheme.settingsLabel(): String = when (this) {
+internal fun AppTheme.settingsLabel(): String = when (this) {
     AppTheme.BLOOMEE -> "Малиновый"
     AppTheme.MATERIAL_YOU -> "Системные цвета"
     AppTheme.DARK_BROWN -> "Шоколадный"
@@ -1382,195 +844,7 @@ private fun AppTheme.settingsLabel(): String = when (this) {
     AppTheme.WINE -> "Винный"
 }
 
-@Composable
-private fun SettingsHeroBanner(
-    themeLabel: String,
-    fontLabel: String,
-    interfaceLabel: String
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = colors.surfaceContainerLow,
-        tonalElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.size(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.secondaryContainer
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = colors.onSecondaryContainer,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Настройки", color = colors.onSurface, fontFamily = font, fontWeight = FontWeight.Bold, fontSize = 21.sp)
-                    Text(
-                        "Тема, типографика, анимации и звук в едином Material 3 интерфейсе",
-                        color = colors.onSurfaceVariant,
-                        fontFamily = font,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SettingsInfoPill(
-                    icon = Icons.Rounded.Palette,
-                    label = "Тема",
-                    value = themeLabel,
-                    modifier = Modifier.weight(1f)
-                )
-                SettingsInfoPill(
-                    icon = Icons.Rounded.DashboardCustomize,
-                    label = "Стиль UI",
-                    value = interfaceLabel,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            SettingsInfoPill(
-                icon = Icons.Rounded.TextFields,
-                label = "Шрифт",
-                value = fontLabel,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = colors.surfaceContainerHighest
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        "Интерфейс приложения собран вокруг Material 3, а тема и шрифт настраиваются отдельно",
-                        color = colors.onSurfaceVariant,
-                        fontFamily = font,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsInfoPill(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = colors.surfaceContainerHighest
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
-                Text(label, color = colors.onSurfaceVariant, fontFamily = font, fontSize = 11.sp)
-            }
-            Text(value, color = colors.onSurface, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun SettingsQuickLinkCard(
-    modifier: Modifier = Modifier,
-    icon: ImageVector,
-    accent: Color,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerLow,
-        tonalElevation = 1.dp,
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(accent.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = colors.onSurface, fontFamily = font, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(subtitle, color = colors.onSurfaceVariant, fontFamily = font, fontSize = 11.sp, lineHeight = 14.sp)
-            }
-        }
-    }
-}
-
-/** Крупное скругление внешних углов группы и маленькое — между пунктами (как в настройках Android 16). */
 private val SettingsGroupShape = RoundedCornerShape(28.dp)
-private val SettingsItemShape = RoundedCornerShape(4.dp)
 
 @Composable
 fun SettingsSection(content: @Composable ColumnScope.() -> Unit) {
@@ -1623,27 +897,6 @@ internal fun SettingsLeadingIcon(
 }
 
 @Composable
-private fun SettingsLeadingIcon(
-    iconPainter: Painter,
-    tint: Color,
-    enabled: Boolean = true
-) {
-    val (container, content) = settingsIconColors(tint, enabled)
-    Surface(
-        modifier = Modifier.size(40.dp),
-        shape = CircleShape,
-        color = container
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(iconPainter, contentDescription = null, tint = content, modifier = Modifier.size(24.dp))
-        }
-    }
-}
-
-@Composable
 private fun SettingsChoiceRow(
     label: String,
     selected: Boolean,
@@ -1682,110 +935,6 @@ private fun SettingsChoiceRow(
             )
         }
     }
-}
-
-@Composable
-fun SettingsNavigationItem(
-    icon: ImageVector,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    ListItem(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(SettingsItemShape)
-            .clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-        headlineContent = {
-            Text(title, color = colors.onSurface, fontFamily = font, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(subtitle, color = colors.onSurfaceVariant, fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp)
-        },
-        leadingContent = { SettingsLeadingIcon(icon = icon, tint = iconBg) }
-    )
-}
-
-@Composable
-fun SettingsNavigationItem(
-    iconPainter: Painter,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    ListItem(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(SettingsItemShape)
-            .clickable(onClick = onClick),
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-        headlineContent = {
-            Text(title, color = colors.onSurface, fontFamily = font, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(subtitle, color = colors.onSurfaceVariant, fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp)
-        },
-        leadingContent = { SettingsLeadingIcon(iconPainter = iconPainter, tint = iconBg) }
-    )
-}
-
-@Composable
-fun SettingsSwitchItem(
-    icon: ImageVector,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean = true,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val colors = MaterialTheme.colorScheme
-    val font = LocalAppFontFamily.current
-    val headlineColor = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
-    val supportingColor = if (enabled) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.38f)
-    ListItem(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(SettingsItemShape)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange
-            ),
-        colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-        headlineContent = {
-            Text(title, color = headlineColor, fontFamily = font, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        },
-        supportingContent = {
-            Text(subtitle, color = supportingColor, fontFamily = font, fontSize = 14.sp, lineHeight = 20.sp)
-        },
-        leadingContent = { SettingsLeadingIcon(icon = icon, tint = iconBg, enabled = enabled) },
-        trailingContent = {
-            // Нажатие обрабатывает вся строка (toggleable), сам Switch — только индикатор
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                thumbContent = if (checked) {
-                    {
-                        Icon(
-                            Icons.Rounded.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(SwitchDefaults.IconSize)
-                        )
-                    }
-                } else null
-            )
-        }
-    )
 }
 
 @Composable
