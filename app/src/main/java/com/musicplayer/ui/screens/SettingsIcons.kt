@@ -22,7 +22,7 @@ private enum class Tile(val top: Color, val bottom: Color) {
     Mint(Color(0xFF08A78D), Color(0xFF007967)),
     Sky(Color(0xFF258FF0), Color(0xFF215BE2)),
     Lilac(Color(0xFF9974F5), Color(0xFF6841D6)),
-    Tangerine(Color(0xFFEF8427), Color(0xFFCB491F)),
+    Tangerine(Color(0xFFE16F23), Color(0xFFCB491F)),
     Pink(Color(0xFFED608E), Color(0xFFCB296E)),
     Aqua(Color(0xFF129ECC), Color(0xFF096AA7)),
     Iris(Color(0xFF787EF6), Color(0xFF4F48CF)),
