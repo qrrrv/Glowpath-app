@@ -58,6 +58,14 @@ class AlbumLibraryModelsTest {
         assertEquals(listOf("Альфа"), entries.filteredAndSorted("  альф  ", AlbumSort.Title).map { it.title })
     }
 
+    @Test fun countLabelsHandleTeensAndCompoundNumbers() {
+        assertEquals("1 альбом", collectionCount(1, false))
+        assertEquals("12 альбомов", collectionCount(12, false))
+        assertEquals("23 альбома", collectionCount(23, false))
+        assertEquals("111 плейлистов", collectionCount(111, true))
+        assertEquals("121 плейлист", collectionCount(121, true))
+    }
+
     @Test fun trackNumbersSurviveBothLibraryCaches() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val tracks = listOf(song(1, track = 2003))

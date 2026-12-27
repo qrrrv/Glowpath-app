@@ -22,6 +22,7 @@ internal data class AlbumLibraryState(
     val playlists: List<LibraryAlbum> = emptyList(),
     val currentSongId: Long? = null,
     val isPlaying: Boolean = false,
+    val coverColors: Map<Long, androidx.compose.ui.graphics.Color> = emptyMap(),
 )
 
 internal data class AlbumLibraryActions(
@@ -93,4 +94,15 @@ internal fun collectionTrackCount(count: Int): String = "$count " + when {
 internal fun collectionDuration(duration: Long): String {
     val minutes = duration.coerceAtLeast(0L) / 60_000L
     return if (minutes >= 60) "${minutes / 60} ч ${minutes % 60} мин" else "$minutes мин"
+}
+
+internal fun collectionCount(count: Int, playlists: Boolean): String {
+    val noun = if (playlists) "плейлист" else "альбом"
+    val ending = when {
+        count % 100 in 11..14 -> "ов"
+        count % 10 == 1 -> ""
+        count % 10 in 2..4 -> "а"
+        else -> "ов"
+    }
+    return "$count $noun$ending"
 }

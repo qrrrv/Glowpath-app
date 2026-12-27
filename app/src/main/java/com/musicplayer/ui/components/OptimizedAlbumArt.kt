@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -38,10 +39,12 @@ fun OptimizedAlbumArt(
     uri: Any?,
     title: String,
     modifier: Modifier = Modifier,
-    targetSize: Size = Size(156, 156)
+    targetSize: Size = Size(156, 156),
+    fallback: Painter? = null,
 ) {
     if (uri == null) {
-        AlbumArtPlaceholder(title = title, modifier = modifier)
+        if (fallback == null) AlbumArtPlaceholder(title = title, modifier = modifier)
+        else Image(fallback, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
         return
     }
 
@@ -60,13 +63,14 @@ fun OptimizedAlbumArt(
             .build()
     }
 
+    val placeholder = fallback ?: painterResource(R.drawable.ic_music_placeholder)
     AsyncImage(
         model = request,
         contentDescription = null,
         modifier = modifier,
         contentScale = ContentScale.Crop,
-        placeholder = painterResource(R.drawable.ic_music_placeholder),
-        error = painterResource(R.drawable.ic_music_placeholder),
+        placeholder = placeholder,
+        error = placeholder,
     )
 }
 

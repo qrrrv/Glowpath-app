@@ -8,6 +8,8 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,8 +17,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +30,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
@@ -32,16 +43,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.size.Size as CoilSize
 import com.musicplayer.data.Song
 import com.musicplayer.ui.components.BottomChromeExtraSpace
 import com.musicplayer.ui.components.LocalBottomChromeHeight
 import com.musicplayer.ui.components.OptimizedAlbumArt
+import com.musicplayer.ui.components.libraryGlass
 import com.musicplayer.ui.theme.LocalAppFontFamily
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
 import kotlinx.coroutines.launch
-import coil.size.Size as CoilSize
 
 private val AlbumCoverMotion = BoundsTransform { start, end ->
     keyframes {
@@ -56,24 +73,28 @@ private val AlbumCoverMotion = BoundsTransform { start, end ->
 internal fun SharedTransitionScope.LibraryAlbumCover(
     album: LibraryAlbum, animatedScope: AnimatedVisibilityScope, modifier: Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     Box(modifier.sharedElement(rememberSharedContentState("cover:${album.key}"),
-        animatedVisibilityScope = animatedScope, boundsTransform = AlbumCoverMotion)
-        .clip(RoundedCornerShape(24.dp)).background(colors.secondaryContainer),
-        contentAlignment = Alignment.Center) {
-        when {
-            album.artwork.isEmpty() -> Icon(
-                if (album.playlist != null) Icons.Rounded.QueueMusic else Icons.Rounded.Album,
-                null, tint = colors.onSecondaryContainer, modifier = Modifier.fillMaxSize(0.32f))
-            album.artwork.size == 1 -> OptimizedAlbumArt(album.artwork.first(), album.title,
-                Modifier.fillMaxSize(), CoilSize(720, 720))
-            else -> Column(Modifier.fillMaxSize()) {
+        animatedVisibilityScope = animatedScope, boundsTransform = AlbumCoverMotion)) {
+        Sleeve(album, Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun Sleeve(album: LibraryAlbum, modifier: Modifier) {
+    val sleeve = remember(album.title) { AlbumSleeve(album.title) }
+    val shape = RoundedCornerShape(10)
+    Box(modifier.clip(shape).border(.7.dp, Color.White.copy(alpha = .14f), shape)) {
+        if (album.artwork.size <= 1) {
+            OptimizedAlbumArt(album.artwork.firstOrNull(), album.title,
+                Modifier.fillMaxSize(), CoilSize(720, 720), sleeve)
+        } else {
+            Column(Modifier.fillMaxSize()) {
                 repeat(2) { row ->
                     Row(Modifier.weight(1f).fillMaxWidth()) {
                         repeat(2) { column ->
                             val art = album.artwork[(row * 2 + column) % album.artwork.size]
                             OptimizedAlbumArt(art, album.title,
-                                Modifier.weight(1f).fillMaxHeight(), CoilSize(360, 360))
+                                Modifier.weight(1f).fillMaxHeight(), CoilSize(360, 360), sleeve)
                         }
                     }
                 }
@@ -85,7 +106,7 @@ internal fun SharedTransitionScope.LibraryAlbumCover(
 @Composable
 internal fun SharedTransitionScope.AlbumTile(
     album: LibraryAlbum, listMode: Boolean, actions: AlbumLibraryActions,
-    animatedScope: AnimatedVisibilityScope, modifier: Modifier = Modifier,
+    animatedScope: AnimatedVisibilityScope, current: Boolean, playing: Boolean, modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
@@ -96,14 +117,17 @@ internal fun SharedTransitionScope.AlbumTile(
         spring(dampingRatio = 0.85f, stiffness = 500f), label = "albumPress")
     val tileModifier = modifier.fillMaxWidth().testTag("album_tile_${album.key}")
         .graphicsLayer { scaleX = scale; scaleY = scale }
-        .clip(MaterialTheme.shapes.large)
+        .semantics { if (current) stateDescription = if (playing) "Сейчас играет" else "На паузе" }
         .combinedClickable(interactionSource = interaction, indication = ripple(), role = Role.Button,
             onClickLabel = "Открыть ${album.title}", onClick = { actions.onOpen(album.key) },
             onLongClickLabel = "Действия с альбомом", onLongClick = { menu = true })
 
     val options: @Composable () -> Unit = {
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Действия: ${album.title}") }
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.MoreHoriz, "Действия: ${album.title}",
+                    modifier = Modifier.size(21.dp), tint = colors.onSurfaceVariant)
+            }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Воспроизвести", fontFamily = font) },
                     leadingIcon = { Icon(Icons.Rounded.PlayArrow, null) }, enabled = album.songs.isNotEmpty(),
@@ -124,22 +148,39 @@ internal fun SharedTransitionScope.AlbumTile(
         }
     }
     val labels: @Composable ColumnScope.() -> Unit = {
-        if (album.playlist?.isPinned == true) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.PushPin, null, tint = colors.primary, modifier = Modifier.size(12.dp))
-                Text("Закреплён", fontFamily = font, style = MaterialTheme.typography.labelSmall, color = colors.primary)
+        Text(album.title, fontFamily = font, fontSize = if (listMode) 16.sp else 15.sp,
+            fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, letterSpacing = (-.2).sp,
+            color = if (current) colors.primary else colors.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val count = collectionTrackCount(album.songs.size)
+        val subtitle = when {
+            album.playlist != null && listMode -> "$count  ·  ${collectionDuration(album.duration)}"
+            album.playlist != null -> count
+            listMode -> "${album.artist}  ·  $count"
+            else -> album.artist
+        }
+        Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, fontFamily = FontFamily.SansSerif,
+            color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    val badge: @Composable BoxScope.() -> Unit = {
+        if (current || album.playlist?.isPinned == true) {
+            Row(Modifier.align(Alignment.TopStart).padding(if (listMode) 4.dp else 9.dp)
+                .clip(CircleShape).background(Color.Black.copy(.62f)).padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (current) Icon(if (playing) Icons.Rounded.GraphicEq else Icons.Rounded.Pause,
+                    null, Modifier.size(16.dp), tint = Color.White)
+                if (album.playlist?.isPinned == true) Icon(Icons.Rounded.PushPin, "Закреплён",
+                    Modifier.size(16.dp), tint = Color.White)
             }
         }
-        Text(album.title, style = MaterialTheme.typography.titleMedium, fontFamily = font,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(if (album.playlist == null) album.artist else collectionTrackCount(album.songs.size),
-            style = MaterialTheme.typography.bodyMedium, fontFamily = font, color = colors.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (listMode) {
-        Row(tileModifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            LibraryAlbumCover(album, animatedScope, Modifier.size(72.dp))
+        Row(tileModifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            Box {
+                LibraryAlbumCover(album, animatedScope, Modifier.size(68.dp))
+                badge()
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), content = labels)
             options()
         }
@@ -147,16 +188,25 @@ internal fun SharedTransitionScope.AlbumTile(
         Column(tileModifier) {
             Box {
                 LibraryAlbumCover(album, animatedScope, Modifier.fillMaxWidth().aspectRatio(1f))
-                FilledTonalIconButton(onClick = { actions.onPlay(album.songs, null) },
-                    enabled = album.songs.isNotEmpty(),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colors.surfaceContainerHigh)) {
-                    Icon(Icons.Rounded.PlayArrow, "Воспроизвести: ${album.title}")
+                badge()
+                if (album.songs.isNotEmpty()) {
+                    // A translucent transport control over the sleeve, no offscreen pass per cell.
+                    IconButton(onClick = { actions.onPlay(album.songs, null) },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).size(48.dp)) {
+                        Box(Modifier.size(36.dp).clip(CircleShape)
+                            .background(Brush.verticalGradient(listOf(Color(0x80282931), Color(0xBC101118))))
+                            .border(.85.dp, Color.White.copy(.46f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.PlayArrow, "Воспроизвести: ${album.title}",
+                                Modifier.size(24.dp), tint = Color.White)
+                        }
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), content = labels)
-                options()
+            Box(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(start = 2.dp, end = 38.dp, top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp), content = labels)
+                Box(Modifier.align(Alignment.TopEnd).offset(x = 8.dp)) { options() }
             }
         }
     }
@@ -192,7 +242,20 @@ internal fun SharedTransitionScope.AlbumDetailPage(
     val visibleTracks = remember(tracks, query) {
         tracks.filter { query.isBlank() || it.displayTitle().contains(query.trim(), true) || it.displayArtist().contains(query.trim(), true) }
     }
-    BackHandler(enabled = isActive && searching) { searching = false; query = ""; focus.clearFocus(); keyboard?.hide() }
+    val backdrop = rememberRuneBackdrop()
+    val coverId = album.playlist?.coverSongId ?: album.songs.firstOrNull()?.id
+    val tint by animateColorAsState(
+        targetValue = if (album.artwork.isEmpty()) album.sleeveTint()
+            else coverId?.let { state.coverColors[it] } ?: colors.primary,
+        animationSpec = tween(260), label = "Album light"
+    )
+    fun closeSearch() {
+        searching = false
+        query = ""
+        focus.clearFocus()
+        keyboard?.hide()
+    }
+    BackHandler(enabled = isActive && searching) { closeSearch() }
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     val sameArtist = if (album.playlist == null && album.artist != "Разные исполнители")
         state.albums.filter { it.key != album.key && it.artist == album.artist }.take(6) else emptyList()
@@ -200,14 +263,37 @@ internal fun SharedTransitionScope.AlbumDetailPage(
     Scaffold(containerColor = colors.surface,
         modifier = Modifier.fillMaxSize().testTag("album_detail_${album.key}"),
         topBar = {
-            TopAppBar(
-                title = { Text(if (scrolled) album.title else if (album.playlist != null) "Плейлист" else "Альбом",
-                    fontFamily = font, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { IconButton(onClick = { actions.onOpen(null) }) { Icon(Icons.Rounded.ArrowBack, "К альбомам") } },
-                actions = {
-                    album.playlist?.let { playlist ->
-                        Box {
-                            IconButton(onClick = { optionsMenu = true }) { Icon(Icons.Rounded.MoreVert, "Действия с плейлистом") }
+            Box(Modifier.fillMaxWidth().albumBarShade(colors.surface)
+                .windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                .padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                if (searching) {
+                    Row(Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        AlbumQueryField(query, { query = it }, "Название трека", isActive,
+                            backdrop, Modifier.weight(1f), "album_track_query")
+                        IconButton(onClick = ::closeSearch,
+                            modifier = Modifier.size(48.dp).libraryGlass(backdrop, tint)) {
+                            Icon(Icons.Rounded.Close, "Закрыть поиск треков")
+                        }
+                    }
+                } else {
+                    Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().libraryGlass(backdrop, tint)
+                        .padding(horizontal = 3.dp).heightIn(min = 52.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { actions.onOpen(null) }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "К альбомам")
+                        }
+                        Text(if (scrolled) album.title else if (album.playlist != null) "Плейлист" else "Альбом",
+                            Modifier.weight(1f), fontFamily = font, fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (album.playlist == null) Spacer(Modifier.width(48.dp))
+                        else Box {
+                            val playlist = album.playlist
+                            IconButton(onClick = { optionsMenu = true }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.MoreHoriz, "Действия с плейлистом")
+                            }
                             DropdownMenu(expanded = optionsMenu, onDismissRequest = { optionsMenu = false }) {
                                 DropdownMenuItem(text = { Text("Редактировать", fontFamily = font) },
                                     leadingIcon = { Icon(Icons.Rounded.Edit, null) },
@@ -218,47 +304,77 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                             }
                         }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
-            )
+                }
+            }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
-            contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().runeSource(backdrop).background(colors.surface)
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("album_tracks"),
-                contentPadding = PaddingValues(bottom = LocalBottomChromeHeight.current + BottomChromeExtraSpace + 24.dp)) {
+                contentPadding = PaddingValues(top = padding.calculateTopPadding(),
+                    bottom = LocalBottomChromeHeight.current + BottomChromeExtraSpace + 24.dp)) {
                 item(key = "hero") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        Modifier.fillMaxWidth().drawWithCache {
+                            val radius = minOf(size.width * .78f, 340.dp.toPx())
+                            val glow = Brush.radialGradient(
+                                listOf(tint.copy(.48f), tint.copy(0f)),
+                                center = Offset(size.width / 2f, radius * .44f), radius = radius,
+                            )
+                            onDrawBehind { drawRect(glow) }
+                        }.padding(horizontal = 22.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                         LibraryAlbumCover(album, animatedScope,
-                            Modifier.widthIn(max = 300.dp).fillMaxWidth(0.82f).aspectRatio(1f).testTag("album_hero_cover"))
-                        Spacer(Modifier.height(20.dp))
-                        Text(album.title, style = MaterialTheme.typography.headlineSmall, fontFamily = font,
-                            textAlign = TextAlign.Center)
+                            Modifier.widthIn(max = 320.dp).fillMaxWidth(.72f).aspectRatio(1f)
+                                .testTag("album_hero_cover").shadow(12.dp, RoundedCornerShape(10), clip = false))
+                        Spacer(Modifier.height(18.dp))
+                        Text(album.title, fontSize = 23.sp, lineHeight = 28.sp, fontFamily = font,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-.45).sp, textAlign = TextAlign.Center)
                         if (album.artist.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(album.artist, style = MaterialTheme.typography.titleMedium, fontFamily = font,
-                                color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(4.dp))
+                            Text(album.artist, fontSize = 16.sp, lineHeight = 21.sp, fontFamily = font,
+                                color = colors.onSurface, textAlign = TextAlign.Center)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text("${collectionTrackCount(album.songs.size)} · ${collectionDuration(album.duration)}",
-                            style = MaterialTheme.typography.bodyMedium, fontFamily = font, color = colors.onSurfaceVariant,
+                        Spacer(Modifier.height(4.dp))
+                        Text("${collectionTrackCount(album.songs.size)}  ·  ${collectionDuration(album.duration)}",
+                            fontSize = 13.sp, fontFamily = FontFamily.SansSerif, color = colors.onSurfaceVariant,
                             textAlign = TextAlign.Center)
                         album.playlist?.description?.takeIf { it.isNotBlank() }?.let {
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(10.dp))
                             Text(it, style = MaterialTheme.typography.bodyMedium, fontFamily = font,
                                 color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
                         }
-                        Spacer(Modifier.height(20.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            FilledTonalIconButton(onClick = { actions.onShuffle(tracks) }, enabled = tracks.isNotEmpty(),
-                                modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Перемешать альбом") }
-                            AlbumPlayButton(enabled = tracks.isNotEmpty(), onClick = { actions.onPlay(tracks, null) })
+                        Spacer(Modifier.height(18.dp))
+                        Row(Modifier.widthIn(max = 396.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val enabled = tracks.isNotEmpty()
+                            val secondary = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = tint.copy(alpha = .16f), contentColor = colors.onSurface
+                            )
+                            FilledTonalIconButton(onClick = { actions.onShuffle(tracks) }, enabled = enabled,
+                                colors = secondary, modifier = Modifier.size(52.dp)) {
+                                Icon(Icons.Rounded.Shuffle, "Перемешать альбом")
+                            }
+                            Button(
+                                onClick = { actions.onPlay(tracks, null) }, enabled = enabled,
+                                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, "Воспроизвести альбом", Modifier.size(26.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Слушать", fontFamily = font, fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             FilledTonalIconButton(onClick = {
-                                searching = !searching
-                                if (searching) scope.launch { listState.animateScrollToItem(1) }
-                                else { query = ""; focus.clearFocus(); keyboard?.hide() }
-                            }, enabled = tracks.isNotEmpty(), modifier = Modifier.size(56.dp)) {
+                                if (searching) closeSearch()
+                                else {
+                                    searching = true
+                                    scope.launch { listState.animateScrollToItem(1) }
+                                }
+                            }, colors = secondary, enabled = enabled, modifier = Modifier.size(52.dp)) {
                                 Icon(Icons.Rounded.Search, "Найти трек в альбоме")
                             }
                         }
@@ -266,13 +382,12 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                 }
                 item(key = "track_header") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(if (query.isBlank()) "Треки" else "Найдено: ${visibleTracks.size}",
-                                style = MaterialTheme.typography.titleMedium, fontFamily = font,
+                                fontSize = 19.sp, fontWeight = FontWeight.Bold, fontFamily = font,
                                 modifier = Modifier.weight(1f))
                             Box {
-                                IconButton(onClick = { sortMenu = true }) { Icon(Icons.Rounded.Sort, "Порядок треков") }
+                                IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Порядок треков") }
                                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                     AlbumSongSort.entries.forEach { option ->
                                         DropdownMenuItem(text = { Text(if (option == AlbumSongSort.Original && album.playlist != null)
@@ -282,14 +397,6 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                                     }
                                 }
                             }
-                            if (searching) IconButton(onClick = { searching = false; query = ""; focus.clearFocus(); keyboard?.hide() }) {
-                                Icon(Icons.Rounded.Close, "Закрыть поиск треков")
-                            }
-                        }
-                        AnimatedVisibility(searching, enter = expandVertically(tween(220)) + fadeIn(),
-                            exit = shrinkVertically(tween(180)) + fadeOut()) {
-                            AlbumQueryField(query, { query = it }, "Название трека", isActive,
-                                Modifier.padding(bottom = 12.dp), "album_track_query")
                         }
                     }
                 }
@@ -304,7 +411,7 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                             if (query.isNotBlank()) "Такого трека здесь нет" else "В плейлисте пока тихо",
                             if (query.isNotBlank()) "Измените запрос или вернитесь ко всем трекам."
                             else "Добавьте музыку из медиатеки, чтобы слушать её вместе.",
-                            Icons.Rounded.QueueMusic,
+                            Icons.AutoMirrored.Rounded.QueueMusic,
                             if (query.isNotBlank()) "Все треки" else if (album.playlist != null) "Добавить треки" else null,
                             onAction = { if (query.isNotBlank()) query = "" else album.playlist?.let(actions.onEdit) },
                             modifier = Modifier.padding(16.dp),
@@ -321,12 +428,11 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(sameArtist.size) { index ->
                                 val related = sameArtist[index]
-                                Card(onClick = { actions.onOpen(related.key) }, modifier = Modifier.width(148.dp),
-                                    colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
-                                    OptimizedAlbumArt(related.artwork.firstOrNull(), related.title,
-                                        Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large), CoilSize(360, 360))
+                                Column(Modifier.width(144.dp).clip(MaterialTheme.shapes.medium)
+                                    .clickable { actions.onOpen(related.key) }) {
+                                    Sleeve(related, Modifier.fillMaxWidth().aspectRatio(1f))
                                     Text(related.title, fontFamily = font, style = MaterialTheme.typography.titleSmall,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(12.dp))
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 8.dp))
                                 }
                             }
                         }
@@ -338,23 +444,11 @@ internal fun SharedTransitionScope.AlbumDetailPage(
 }
 
 @Composable
-private fun AlbumPlayButton(enabled: Boolean, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val radius by animateDpAsState(if (pressed) 40.dp else 28.dp, spring(stiffness = 500f), label = "albumPlayShape")
-    val scale by animateFloatAsState(if (pressed) 0.93f else 1f, spring(stiffness = 500f), label = "albumPlayScale")
-    FilledIconButton(onClick = onClick, enabled = enabled, interactionSource = interaction,
-        shape = RoundedCornerShape(radius), modifier = Modifier.size(80.dp).graphicsLayer { scaleX = scale; scaleY = scale }) {
-        Icon(Icons.Rounded.PlayArrow, "Воспроизвести альбом", Modifier.size(36.dp))
-    }
-}
-
-@Composable
 private fun AlbumTrackRow(song: Song, index: Int, current: Boolean, playing: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
-    val color by animateColorAsState(if (current) colors.secondaryContainer else colors.surface, tween(180), label = "albumTrack")
-    Surface(onClick = onClick, color = color, shape = MaterialTheme.shapes.large,
+    val color by animateColorAsState(if (current) colors.primary.copy(.12f) else Color.Transparent, tween(180), label = "albumTrack")
+    Surface(onClick = onClick, color = color, contentColor = colors.onSurface, shape = MaterialTheme.shapes.large,
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("album_song_${song.id}")
             .semantics { if (current) stateDescription = if (playing) "Сейчас играет" else "На паузе" }) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -366,13 +460,14 @@ private fun AlbumTrackRow(song: Song, index: Int, current: Boolean, playing: Boo
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(song.displayTitle(), style = MaterialTheme.typography.bodyLarge, fontFamily = font,
+                    fontWeight = FontWeight.SemiBold, color = if (current) colors.primary else colors.onSurface,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(song.displayArtist(), style = MaterialTheme.typography.bodyMedium, fontFamily = font,
-                    color = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                Text(song.displayArtist(), fontSize = 13.sp, lineHeight = 17.sp, fontFamily = FontFamily.SansSerif,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(song.formattedDuration(), style = MaterialTheme.typography.labelMedium, fontFamily = font,
-                color = if (current) colors.onSecondaryContainer else colors.onSurfaceVariant)
+                color = colors.onSurfaceVariant)
         }
     }
 }
@@ -384,16 +479,37 @@ internal fun AlbumEmptyState(
 ) {
     val colors = MaterialTheme.colorScheme
     val font = LocalAppFontFamily.current
-    Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.extraLarge, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.secondaryContainer) {
-                Icon(icon, null, modifier = Modifier.padding(20.dp).size(40.dp), tint = colors.onSecondaryContainer)
-            }
-            Text(title, fontFamily = font, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text(message, fontFamily = font, style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (actionLabel != null) FilledTonalButton(onClick = onAction) { Text(actionLabel, fontFamily = font) }
+    Column(modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 38.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(116.dp), contentAlignment = Alignment.Center) {
+            AlbumSleeveStack(icon)
         }
+        Spacer(Modifier.height(24.dp))
+        Text(title, fontFamily = font, fontSize = 21.sp, lineHeight = 26.sp,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(message, modifier = Modifier.widthIn(max = 330.dp), fontSize = 15.sp,
+            lineHeight = 21.sp, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (actionLabel != null) {
+            Spacer(Modifier.height(22.dp))
+            Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(actionLabel, fontFamily = font)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumSleeveStack(icon: ImageVector) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(18.dp)
+    Box(Modifier.size(86.dp).graphicsLayer { rotationZ = -16f; translationX = -13.dp.toPx() }
+        .background(colors.primary.copy(.25f), shape))
+    Box(Modifier.size(86.dp).graphicsLayer { rotationZ = 14f; translationX = 12.dp.toPx() }
+        .background(colors.primary.copy(.48f), shape))
+    Box(Modifier.size(88.dp).clip(shape).background(Brush.linearGradient(
+        listOf(colors.primary, colors.primaryContainer))).border(1.dp, Color.White.copy(.34f), shape),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(42.dp), tint = colors.onPrimary)
     }
 }

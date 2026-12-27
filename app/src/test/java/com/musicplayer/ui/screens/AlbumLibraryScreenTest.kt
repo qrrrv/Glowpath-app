@@ -10,10 +10,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.musicplayer.data.AppTheme
 import com.musicplayer.data.Song
 import com.musicplayer.data.UserAlbum
@@ -184,6 +186,58 @@ class AlbumLibraryScreenTest {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("album_grid").assertIsDisplayed()
         compose.runOnIdle { assertFalse(handled); callback.remove() }
+    }
+
+    @Test @Config(sdk = [33])
+    fun quickPlayAndFilteredShuffleUseOnlyRequestedTracks() {
+        show()
+        compose.onNodeWithContentDescription("Воспроизвести: Линия горизонта").performClick()
+        compose.runOnIdle {
+            assertEquals(first.songs, playedQueue)
+            assertNull(opened)
+        }
+        compose.onNodeWithContentDescription("Найти альбом или плейлист").performClick()
+        compose.onNodeWithTag("album_query").performTextInput("Спутник")
+        compose.onNodeWithContentDescription("Перемешать все").performClick()
+        compose.runOnIdle { assertEquals(album(1).songs, shuffledQueue) }
+        compose.onNodeWithContentDescription("Закрыть поиск альбомов").performClick()
+        compose.onNodeWithTag("album_tile_test:0").assertIsDisplayed()
+    }
+
+    @Test fun playlistSwitchKeepsPinnedItemsAndResetsArtistOrder() {
+        val pinned = UserAlbum("pin", "Для дороги", listOf(1L), isPinned = true)
+        val playlist = LibraryAlbum("user:pin", pinned.name, "", album(0).songs, emptyList(), pinned)
+        show(AlbumLibraryState(albums = listOf(album(0), album(1)), playlists = listOf(playlist)))
+        compose.onNodeWithContentDescription("Сортировка альбомов").performClick()
+        compose.onNodeWithText("По исполнителю").performClick()
+        compose.onNodeWithTag("album_tab_1").performClick().assertIsSelected()
+        compose.onNodeWithText("По названию").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Закреплён").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Создать плейлист").performClick()
+        compose.runOnIdle { assertEquals(1, creates) }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp")
+    fun narrowLayoutKeepsBothDestinationsAndLibraryControlsReachable() {
+        show(fontScale = 1.55f)
+        listOf("album_tab_0", "album_tab_1").forEach {
+            compose.onNodeWithTag(it).assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        compose.onNodeWithContentDescription("Показать списком").performClick()
+        compose.onNodeWithContentDescription("Показать сеткой").assertIsDisplayed()
+        capture("albums-compact-list")
+        compose.onNodeWithTag("album_tab_1").performClick().assertIsSelected()
+        compose.onNodeWithText("Создать плейлист").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun currentAlbumAndTrackExposePlaybackState() {
+        show(AlbumLibraryState(albums = (0..5).map(::album), currentSongId = 1L, isPlaying = true))
+        compose.onNodeWithTag("album_tile_test:0").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Сейчас играет"))
+        compose.onNodeWithContentDescription("Показать списком").performClick()
+        capture("albums-playing-list")
+        openFirst()
+        compose.onNodeWithTag("album_song_1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Сейчас играет"))
+        capture("album-playing-detail")
     }
 
     @Test fun renderGridDark() { show(); capture("albums-dark-grid") }

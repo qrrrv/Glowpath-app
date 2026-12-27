@@ -23,8 +23,9 @@ fun AlbumsScreen(
     var isCreateDialogVisible by rememberSaveable { mutableStateOf(false) }
     var deleteAlbumId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val coverColors = if (openAlbumKey != null) viewModel.songColors.collectAsState().value else emptyMap()
     AlbumLibraryContent(
-        state = AlbumLibraryState(deviceAlbums, playlists, currentSong?.id, isPlaying),
+        state = AlbumLibraryState(deviceAlbums, playlists, currentSong?.id, isPlaying, coverColors),
         openAlbumKey = openAlbumKey,
         isActive = isActive,
         actions = AlbumLibraryActions(
