@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -147,6 +148,7 @@ internal fun SharedTransitionScope.AlbumTile(
             }
         }
     }
+    val largeList = listMode && LocalDensity.current.fontScale > 1.3f
     val labels: @Composable ColumnScope.() -> Unit = {
         Text(album.title, fontFamily = font, fontSize = if (listMode) 16.sp else 15.sp,
             fontWeight = FontWeight.SemiBold, lineHeight = 19.sp, letterSpacing = (-.2).sp,
@@ -154,13 +156,14 @@ internal fun SharedTransitionScope.AlbumTile(
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         val count = collectionTrackCount(album.songs.size)
         val subtitle = when {
-            album.playlist != null && listMode -> "$count  ·  ${collectionDuration(album.duration)}"
+            album.playlist != null && listMode && !largeList -> "$count  ·  ${collectionDuration(album.duration)}"
             album.playlist != null -> count
-            listMode -> "${album.artist}  ·  $count"
+            listMode && !largeList -> "${album.artist}  ·  $count"
             else -> album.artist
         }
         Text(subtitle, fontSize = 13.sp, lineHeight = 17.sp, fontFamily = FontFamily.SansSerif,
-            color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = colors.onSurfaceVariant, maxLines = if (largeList) 2 else 1,
+            overflow = TextOverflow.Ellipsis)
     }
     val badge: @Composable BoxScope.() -> Unit = {
         if (current || album.playlist?.isPinned == true) {
@@ -308,7 +311,21 @@ internal fun SharedTransitionScope.AlbumDetailPage(
             }
         },
     ) { padding ->
+        // Draw the light behind both the cover and the glass so it has no seam at the list inset.
         Box(Modifier.fillMaxSize().runeSource(backdrop).background(colors.surface)
+            .drawWithCache {
+                val radius = minOf(size.width * .77f, 325.dp.toPx())
+                val glow = Brush.radialGradient(
+                    listOf(tint.copy(.46f), tint.copy(0f)),
+                    center = Offset(size.width / 2f, padding.calculateTopPadding().toPx() + radius * .42f),
+                    radius = radius
+                )
+                onDrawBehind {
+                    if (listState.firstVisibleItemIndex == 0) {
+                        drawRect(glow, alpha = (1f - listState.firstVisibleItemScrollOffset / radius).coerceIn(0f, 1f))
+                    }
+                }
+            }
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(state = listState, modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("album_tracks"),
@@ -316,14 +333,7 @@ internal fun SharedTransitionScope.AlbumDetailPage(
                     bottom = LocalBottomChromeHeight.current + BottomChromeExtraSpace + 24.dp)) {
                 item(key = "hero") {
                     Column(
-                        Modifier.fillMaxWidth().drawWithCache {
-                            val radius = minOf(size.width * .78f, 340.dp.toPx())
-                            val glow = Brush.radialGradient(
-                                listOf(tint.copy(.48f), tint.copy(0f)),
-                                center = Offset(size.width / 2f, radius * .44f), radius = radius,
-                            )
-                            onDrawBehind { drawRect(glow) }
-                        }.padding(horizontal = 22.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         LibraryAlbumCover(album, animatedScope,

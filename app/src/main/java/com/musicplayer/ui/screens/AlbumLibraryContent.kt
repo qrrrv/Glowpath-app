@@ -32,6 +32,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -257,7 +258,8 @@ private fun AlbumTabs(tab: Int, onTab: (Int) -> Unit, backdrop: RuneBackdrop, mo
         travelling = false
     }
     val dark = colors.surface.luminance() < .5f
-    val accent = if (dark == (colors.primary.luminance() >= .38f)) colors.primary else colors.onSurface
+    val accent = if (dark == (colors.primary.luminance() >= .38f)) colors.primary
+        else lerp(colors.primary, colors.onSurface, .44f)
     BoxWithConstraints(modifier) {
         val iconsOnly = maxWidth < 202.dp * LocalDensity.current.fontScale
         Row(Modifier.fillMaxWidth().dockGlass(
@@ -290,6 +292,7 @@ private fun AlbumControls(
 ) {
     val colors = MaterialTheme.colorScheme
     var showSort by remember { mutableStateOf(false) }
+    val largeText = LocalDensity.current.fontScale > 1.3f
     val title = if (query.isNotBlank()) "Найдено: ${visible.size}" else collectionCount(visible.size, tab == 1)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
@@ -303,7 +306,12 @@ private fun AlbumControls(
                 Text(title, fontFamily = LocalAppFontFamily.current, fontSize = 21.sp, lineHeight = 25.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = (-.4).sp, color = colors.onSurface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(sort.label, fontSize = 13.sp, fontFamily = FontFamily.SansSerif, lineHeight = 18.sp,
+                    val sortLabel = if (!largeText) sort.label else when (sort) {
+                        AlbumSort.Title -> "Название"
+                        AlbumSort.Artist -> "Артист"
+                        AlbumSort.Tracks -> "Треки"
+                    }
+                    Text(sortLabel, fontSize = 13.sp, fontFamily = FontFamily.SansSerif, lineHeight = 18.sp,
                         modifier = Modifier.weight(1f, fill = false), color = colors.onSurfaceVariant)
                     Icon(Icons.Rounded.ExpandMore, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }

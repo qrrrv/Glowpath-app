@@ -57,10 +57,10 @@ class AlbumLibraryScreenTest {
     private val first get() = state.albums.first()
 
     private fun show(initial: AlbumLibraryState = AlbumLibraryState(albums = (0..5).map(::album)),
-                     light: Boolean = false, fontScale: Float = 1f) {
+                     light: Boolean = false, fontScale: Float = 1f, darkTheme: AppTheme = AppTheme.BLOOMEE) {
         state = initial
         compose.setContent {
-            MusicPlayerTheme(appTheme = if (light) AppTheme.LIGHT else AppTheme.BLOOMEE) {
+            MusicPlayerTheme(appTheme = if (light) AppTheme.LIGHT else darkTheme) {
                 MaterialTheme(typography = Typography()) {
                     CompositionLocalProvider(LocalAppFontFamily provides FontFamily.SansSerif,
                         LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -238,6 +238,14 @@ class AlbumLibraryScreenTest {
         openFirst()
         compose.onNodeWithTag("album_song_1").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Сейчас играет"))
         capture("album-playing-detail")
+    }
+
+    @Test @Config(qualifiers = "w376dp-h835dp")
+    fun renderPhoneGridAndDetail() {
+        show(darkTheme = AppTheme.NEON)
+        capture("albums-phone")
+        openFirst()
+        capture("album-phone-detail")
     }
 
     @Test fun renderGridDark() { show(); capture("albums-dark-grid") }
