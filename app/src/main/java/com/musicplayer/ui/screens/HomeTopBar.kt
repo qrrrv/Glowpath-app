@@ -86,10 +86,6 @@ internal fun HomeTopBar(
     val sort = librarySortOptions.first { it.order == sortOrder }.title
     val showResults = isSearching && searchQuery.isNotBlank()
     val scroll = scrollBehavior.state
-    var titleHeight by remember { mutableIntStateOf(0) }
-    SideEffect {
-        scroll.heightOffsetLimit = -titleHeight.toFloat()
-    }
     LaunchedEffect(isSearching, isSelectionMode) {
         if (isSearching || isSelectionMode) scroll.heightOffset = 0f
     }
@@ -106,7 +102,7 @@ internal fun HomeTopBar(
             val glow = Brush.radialGradient(
                 listOf(tint.copy(alpha = .14f), tint.copy(alpha = 0f)),
                 center = Offset(size.width * .86f, 0f),
-                radius = minOf(size.width * .74f, bottom * 1.24f).coerceAtLeast(1f)
+                radius = minOf(size.width * .74f, bottom).coerceAtLeast(1f)
             )
             onDrawBehind {
                 drawRect(veil)
@@ -131,17 +127,17 @@ internal fun HomeTopBar(
                             .padding(horizontal = 3.dp).heightIn(min = 52.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onClearSelection) {
+                        IconButton(onClick = onClearSelection, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.Close, "Отменить выбор")
                         }
                         Text(
                             "Выбрано: $selectedCount", Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
                         )
-                        IconButton(onClick = onSelectAll) {
+                        IconButton(onClick = onSelectAll, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.SelectAll, "Выбрать все")
                         }
-                        IconButton(onClick = onDeleteSelected) {
+                        IconButton(onClick = onDeleteSelected, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Rounded.DeleteOutline, "Удалить выбранные треки", tint = colors.error)
                         }
                     }
@@ -157,9 +153,12 @@ internal fun HomeTopBar(
                                     .layout { measurable, constraints ->
                                         val row = measurable.measure(constraints)
                                         val y = scroll.heightOffset.roundToInt().coerceIn(-row.height, 0)
-                                        layout(row.width, row.height + y) { row.placeRelative(0, y) }
+                                        layout(row.width, row.height + y) {
+                                            if (y > -row.height) row.placeRelative(0, y)
+                                        }
                                     }
-                                    .onSizeChanged { titleHeight = it.height }
+                                    // Set the limit on the first measure, before any scroll gesture.
+                                    .onSizeChanged { scroll.heightOffsetLimit = -it.height.toFloat() }
                                     .graphicsLayer {
                                         alpha = (1f - 1.65f * scroll.collapsedFraction).coerceIn(0f, 1f)
                                     }
@@ -296,7 +295,7 @@ private fun LibrarySearch(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (searching) {
-            IconButton(onClick = onClose) {
+            IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Закрыть поиск", tint = colors.onSurface)
             }
         }
@@ -343,12 +342,12 @@ private fun LibrarySearch(
         )
         if (!searching) {
             VerticalDivider(Modifier.height(20.dp), color = colors.onSurface.copy(alpha = .19f))
-            IconButton(onClick = onSort) {
+            IconButton(onClick = onSort, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.Sort, "Сортировка", Modifier.semantics { stateDescription = sort },
                     tint = colors.onSurface)
             }
         } else if (query.isNotEmpty()) {
-            IconButton(onClick = onClear) {
+            IconButton(onClick = onClear, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Rounded.Cancel, "Очистить запрос", tint = colors.onSurface)
             }
         } else {

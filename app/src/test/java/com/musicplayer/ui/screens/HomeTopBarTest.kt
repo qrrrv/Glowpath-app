@@ -96,7 +96,11 @@ class HomeTopBarTest {
             menu.dismiss()
         }
         capture("library")
+        val sort = compose.onNodeWithContentDescription("Сортировка")
+        val initialTop = sort.getUnclippedBoundsInRoot().top
         compose.onNodeWithTag("songs").performTouchInput { swipeUp() }
+        capture("collapsed")
+        assertTrue(sort.getUnclippedBoundsInRoot().top < initialTop - 48.dp)
         compose.onNodeWithContentDescription("Меню медиатеки").assertIsNotDisplayed()
         compose.onNodeWithContentDescription("Сортировка").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Перемешать").assertIsDisplayed().performClick()
