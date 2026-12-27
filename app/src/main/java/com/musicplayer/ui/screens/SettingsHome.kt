@@ -224,9 +224,19 @@ private fun SettingText(entry: SettingEntry, modifier: Modifier = Modifier) {
 @Composable
 private fun SettingTrailing(key: SettingKey, checked: Boolean?) {
     if (checked != null) {
-        Switch(checked = checked, onCheckedChange = null, thumbContent = if (checked) {
-            { Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
-        } else null)
+        val colors = MaterialTheme.colorScheme
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                uncheckedThumbColor = colors.onSurfaceVariant,
+                uncheckedTrackColor = colors.surfaceContainerHigh,
+                uncheckedBorderColor = lerp(colors.surfaceContainerHigh, colors.onSurfaceVariant, .76f),
+            ),
+            thumbContent = if (checked) {
+                { Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
+            } else null,
+        )
     } else if (key is SettingsPage) {
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, Modifier.size(21.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(.75f))

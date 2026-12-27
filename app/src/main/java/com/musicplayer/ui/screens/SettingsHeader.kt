@@ -21,10 +21,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicplayer.ui.components.libraryGlass
@@ -38,27 +41,40 @@ internal fun SettingsHeader(
     onBack: () -> Unit, onTheme: () -> Unit, compact: Boolean, wide: Boolean, modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val scale = LocalDensity.current.fontScale
     val inline = compact || wide
     Box(Modifier.fillMaxWidth().albumBarShade(colors.surface)
         .windowInsetsPadding(TopAppBarDefaults.windowInsets), contentAlignment = Alignment.TopCenter) {
         Column(modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)
-                    .libraryGlass(backdrop, colors.primary)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад", tint = colors.onSurface)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // A custom font can be considerably wider than the built-in typeface.
+                val title = "Настройки"
+                val large = MaterialTheme.typography.titleLarge.copy(fontSize = 26.sp, lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold, fontFamily = LocalAppFontFamily.current, letterSpacing = (-.5).sp)
+                val small = large.copy(fontSize = 21.sp, lineHeight = 26.sp)
+                val measure = rememberTextMeasurer()
+                val density = LocalDensity.current
+                fun fits(style: TextStyle, room: Dp) =
+                    measure.measure(title, style, maxLines = 1).size.width <= with(density) { room.roundToPx() }
+                val withShortcut = maxWidth - 48.dp - 74.dp - 24.dp
+                val shortcut = wide || (!compact && fits(small, withShortcut))
+                val titleRoom = when {
+                    wide -> (withShortcut - 12.dp) / 2.45f
+                    shortcut -> withShortcut
+                    else -> maxWidth - 60.dp
                 }
-                if (!compact || wide) {
-                    Text("Настройки", modifier = Modifier.weight(1f).semantics { heading() },
-                        fontSize = if (scale > 1.35f) 21.sp else 26.sp,
-                        lineHeight = if (scale > 1.35f) 26.sp else 32.sp,
-                        fontWeight = FontWeight.Bold, fontFamily = LocalAppFontFamily.current,
-                        letterSpacing = (-.5).sp, color = colors.onSurface)
-                }
-                if (inline) SettingsQuery(backdrop, query, onQuery, focused, onFocus, Modifier.weight(if (wide) 1.45f else 1f))
-                if (wide || !compact && scale <= 1.35f) {
-                    ThemeShortcut(backdrop, onTheme)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)
+                        .libraryGlass(backdrop, colors.primary)) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Назад", tint = colors.onSurface)
+                    }
+                    if (!compact || wide) {
+                        Text(title, modifier = Modifier.weight(1f).semantics { heading() },
+                            style = if (fits(large, titleRoom)) large else small, color = colors.onSurface)
+                    }
+                    if (inline) SettingsQuery(backdrop, query, onQuery, focused, onFocus,
+                        Modifier.weight(if (wide) 1.45f else 1f))
+                    if (shortcut) ThemeShortcut(backdrop, onTheme)
                 }
             }
             if (!inline) SettingsQuery(backdrop, query, onQuery, focused, onFocus, Modifier.fillMaxWidth())

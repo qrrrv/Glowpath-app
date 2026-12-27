@@ -97,6 +97,7 @@ class SettingsHomeTest {
         search.performTextReplacement("  цВет   обЛожки ")
         compose.onNodeWithText("Кнопки плеера").assertIsOn().performClick().assertIsOff()
         compose.onNodeWithText("Панель очереди").assertIsOn()
+        search.performTextReplacement("цвет обложки")
         capture("home-search")
         compose.onNodeWithContentDescription("Очистить поиск").performClick()
         list.performScrollToIndex(2)
@@ -160,6 +161,16 @@ class SettingsHomeTest {
         compose.runOnIdle {
             assertEquals(listOf(SettingsPage.Sort, SettingsPage.Equalizer, SettingsPage.Stats, SettingsPage.About), opened)
         }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun narrowTitleFitsBesideThemeShortcut() {
+        show()
+        val title = compose.onNodeWithText("Настройки").getUnclippedBoundsInRoot()
+        val shortcut = compose.onNodeWithContentDescription("Открыть темы").getUnclippedBoundsInRoot()
+        assertTrue(title.bottom - title.top <= 40.dp)
+        assertTrue(title.right < shortcut.left)
+        capture("home-narrow")
     }
 
     @Test @Config(qualifiers = "w320dp-h568dp")
