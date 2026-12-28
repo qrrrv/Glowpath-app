@@ -6,21 +6,32 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.musicplayer.data.AppTheme
 import com.musicplayer.data.Song
 import com.musicplayer.data.UserAlbum
 import com.musicplayer.ui.theme.LocalAppFontFamily
 import com.musicplayer.ui.theme.MusicPlayerTheme
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -28,7 +39,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w411dp-h891dp")
@@ -78,6 +88,54 @@ class AlbumLibraryScreenTest {
     }
 
     private fun openFirst() = compose.onNodeWithTag("album_tile_${first.key}").performClick()
+
+    @Test @Config(sdk = [33])
+    fun dragCommitsOnlyOnReleaseAndPreservesSearchOnCancel() {
+        show()
+        compose.onNodeWithContentDescription("Найти альбом или плейлист").performClick()
+        compose.onNodeWithTag("album_query").performTextInput("свет")
+        val albums = compose.onNodeWithTag("album_tab_0")
+        val playlists = compose.onNodeWithTag("album_tab_1")
+        albums.performTouchInput {
+            down(center)
+            moveTo(center + Offset(width.toFloat(), 0f))
+        }
+        compose.mainClock.advanceTimeBy(300)
+        albums.assertIsSelected()
+        albums.performTouchInput { cancel() }
+        albums.assertIsSelected()
+        compose.onNodeWithTag("album_query").assertTextContains("свет")
+        albums.performTouchInput { swipe(center, center + Offset(width.toFloat(), 0f)) }
+        playlists.assertIsSelected()
+        compose.onNodeWithText("Название плейлиста").assertIsDisplayed()
+    }
+
+    private fun checkPagerDrag(rtl: Boolean) {
+        val changes = mutableListOf<Int>()
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                val pager = rememberPagerState(initialPage = 1) { 3 }
+                HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+                    if (page == 1) {
+                        var tab by remember { mutableIntStateOf(0) }
+                        AlbumTabs(tab, { changes += it; tab = it }, rememberRuneBackdrop(), Modifier.fillMaxWidth())
+                    } else Text("Page $page")
+                }
+            }
+        }
+        val direction = if (rtl) -1f else 1f
+        compose.onNodeWithTag("album_tab_0").performTouchInput {
+            swipe(center, center + Offset(width * direction, 0f))
+        }
+        compose.onNodeWithTag("album_tab_1").assertIsDisplayed().assertIsSelected().performTouchInput {
+            swipe(center, center - Offset(width * direction, 0f))
+        }
+        compose.onNodeWithTag("album_tab_0").assertIsDisplayed().assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(1, 0), changes) }
+    }
+
+    @Test fun dragStaysInsideSegmentsInsteadOfPaging() = checkPagerDrag(false)
+    @Test fun segmentGestureFollowsRtlLayout() = checkPagerDrag(true)
 
     @Test fun openAndBackKeepTheScrolledGridPosition() {
         show(AlbumLibraryState(albums = (0..23).map(::album)))

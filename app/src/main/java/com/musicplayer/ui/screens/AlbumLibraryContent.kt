@@ -2,11 +2,17 @@
 
 package com.musicplayer.ui.screens
 
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.selection.selectable
@@ -24,7 +30,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -32,8 +37,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -51,7 +56,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musicplayer.ui.components.BottomChromeExtraSpace
-import com.musicplayer.ui.components.DockInset
 import com.musicplayer.ui.components.LocalBottomChromeHeight
 import com.musicplayer.ui.components.dockGlass
 import com.musicplayer.ui.components.libraryGlass
@@ -59,6 +63,7 @@ import com.musicplayer.ui.theme.LocalAppFontFamily
 import dev.liquiddroid.portable.RuneBackdrop
 import dev.liquiddroid.portable.rememberRuneBackdrop
 import dev.liquiddroid.portable.runeSource
+import kotlin.math.roundToInt
 
 /** The overview remains the return destination, with its original scroll position and filters. */
 @Composable
@@ -241,43 +246,80 @@ internal fun Modifier.albumBarShade(surface: Color) = drawWithCache {
     onDrawBehind { drawRect(fade) }
 }
 
+/** Two stationary touch targets. Only the optical thumb follows the drag. */
 @Composable
-private fun AlbumTabs(tab: Int, onTab: (Int) -> Unit, backdrop: RuneBackdrop, modifier: Modifier) {
+internal fun AlbumTabs(tab: Int, onTab: (Int) -> Unit, backdrop: RuneBackdrop, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val target = if (rtl) 1f - tab else tab.toFloat()
-    val position = animateFloatAsState(target,
-        spring(.76f, 495f), label = "Collection lens")
+    val view = LocalView.current
+    val inputs = remember { List(2) { MutableInteractionSource() } }
+    val held = inputs.map { it.collectIsPressedAsState().value }.any { it }
+    var drag by remember { mutableStateOf<Float?>(null) }
     var travelling by remember { mutableStateOf(false) }
-    val lift = animateFloatAsState(if (travelling) 1f else 0f, spring(.74f, 520f), label = "Collection lift")
+    val finger = drag
+    val position = animateFloatAsState(finger ?: tab.toFloat(),
+        if (finger == null) spring(.74f, 495f) else snap(),
+        visibilityThreshold = .001f, label = "Segment position")
+    val raised = held || finger != null || travelling
+    val lift = animateFloatAsState(if (raised) 1f else 0f,
+        if (raised) spring(.75f, 600f) else spring(.72f, 370f), label = "Segment lift")
     LaunchedEffect(tab) {
-        if (position.value != target) {
+        if (position.value != tab.toFloat()) {
             travelling = true
             kotlinx.coroutines.delay(168)
         }
         travelling = false
     }
-    val dark = colors.surface.luminance() < .5f
-    val accent = if (dark == (colors.primary.luminance() >= .38f)) colors.primary
-        else lerp(colors.primary, colors.onSurface, .44f)
+    val select by rememberUpdatedState<(Int) -> Unit> { index ->
+        if (index != tab) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        onTab(index)
+    }
     BoxWithConstraints(modifier) {
         val iconsOnly = maxWidth < 202.dp * LocalDensity.current.fontScale
-        Row(Modifier.fillMaxWidth().dockGlass(
-            backdrop, colors.surfaceContainerHigh, accent, 2, { position.value }, { lift.value }
-        ).padding(horizontal = DockInset).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().testTag("album_segments").dockGlass(
+            backdrop, colors.surfaceContainerHigh, colors.onSurface, 2,
+            { if (rtl) 1f - position.value else position.value }, { lift.value }, segments = true
+        ).selectableGroup().pointerInput(rtl) {
+            fun indexAt(x: Float): Float {
+                val relative = x / size.width.coerceAtLeast(1)
+                return ((if (rtl) 1f - relative else relative) * 2f - .5f).coerceIn(0f, 1f)
+            }
+            // Consume horizontal movement here, before the enclosing library pager.
+            // Commit only on release so cancelling never clears search or swaps lists.
+            try {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = indexAt(it.x) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        drag = indexAt(change.position.x)
+                    },
+                    onDragCancel = { drag = null },
+                    onDragEnd = {
+                        val destination = drag?.roundToInt()
+                        drag = null
+                        if (destination != null) select(destination)
+                    },
+                )
+            } finally {
+                drag = null
+            }
+        }) {
             listOf("Альбомы", "Плейлисты").forEachIndexed { index, label ->
                 val selected = index == tab
-                val ink = if (selected) accent else colors.onSurface
+                val ink = if (index == (finger?.roundToInt() ?: tab)) Color(0xFF101012) else colors.onSurface
+                val focused by inputs[index].collectIsFocusedAsState()
                 Box(
                     Modifier.weight(1f).heightIn(min = 52.dp).testTag("album_tab_$index")
-                        .clip(CircleShape).selectable(selected, role = Role.Tab, onClick = { onTab(index) }),
+                        .then(if (focused) Modifier.border(2.dp, colors.primary, CircleShape) else Modifier)
+                        .selectable(selected, role = Role.Tab, interactionSource = inputs[index],
+                            indication = null, onClick = { select(index) }),
                     contentAlignment = Alignment.Center
                 ) {
                     if (iconsOnly) {
                         Icon(if (index == 0) Icons.Rounded.Album else Icons.AutoMirrored.Rounded.QueueMusic, label, tint = ink)
                     } else {
                         Text(label, color = ink, fontSize = 14.sp, fontFamily = FontFamily.SansSerif,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                     }
                 }
             }
