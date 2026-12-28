@@ -1,301 +1,191 @@
 package com.musicplayer.ui.components
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.airbnb.lottie.compose.*
-import com.musicplayer.R
+import androidx.compose.ui.platform.LocalLayoutDirection
+import dev.liquiddroid.portable.RuneBackdrop
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-private enum class PlaybackButtonType { NONE, PREVIOUS, PLAY_PAUSE, NEXT }
-
-/** Минимум во сколько раз центральная кнопка шире боковой (на очень узких экранах). */
-private const val MIN_CENTER_RATIO = 1.2f
+internal fun jumpPosition(position: Long, duration: Long, delta: Long): Long =
+    (position + delta).coerceIn(0L, duration.coerceAtLeast(0L))
 
 /**
- * Анимированные кнопки управления плеером.
- *
- * При нажатии на кнопку она расширяется, а остальные — сжимаются.
- * Кнопка Play/Pause меняет форму: более скруглённая на паузе, мягкий squircle при воспроизведении.
- * Иконка Play/Pause меняется плавным Crossfade.
- *
- * Раскладка: в покое боковые кнопки (⏮ ⏭) — идеальные круги (ширина = высоте), всё
- * оставшееся место занимает центральная кнопка, поэтому она визуально доминирует.
- * Анимация нажатия не менялась: нажатая кнопка растёт ×[expansionWeight], остальные
- * сжимаются ×[compressionWeight] — но теперь эти коэффициенты применяются к базовому
- * весу каждой кнопки, а не к общему «1.0», так что пропорции движения те же.
- *
- * @param isPlayingProvider лямбда, возвращающая текущий статус воспроизведения
- * @param baseWeight общий масштаб базовых весов (на пропорции не влияет)
- * @param expansionWeight множитель веса нажатой кнопки
- * @param compressionWeight множитель веса остальных кнопок, пока одна нажата
- * @param pressAnimationSpec анимация изменения веса (weight) при нажатии
- * @param releaseDelay задержка до "отпускания" кнопки (мс)
- * @param playPauseCornerPlaying радиус углов кнопки Play/Pause во время воспроизведения (показана пауза)
- * @param playPauseCornerPaused радиус углов кнопки Play/Pause на паузе (показан значок play)
+ * Inspired by GlassMediaControls in Rahkeen/MaterialGlass. The outer track
+ * buttons have permanent targets, even when the two ten-second jumps retract.
  */
 @Composable
-fun AnimatedPlaybackControls(
-    isPlayingProvider: () -> Boolean,
+internal fun AnimatedPlaybackControls(
+    backdrop: RuneBackdrop,
+    isPlaying: Boolean,
+    canSeek: Boolean,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onJump: (Long) -> Unit,
+    playingCorner: Float,
+    primary: Color,
+    onPrimary: Color,
+    secondary: Color,
+    onSecondary: Color,
     modifier: Modifier = Modifier,
-    height: Dp = 80.dp,
-    baseWeight: Float = 1f,
-    expansionWeight: Float = 1.1f,
-    compressionWeight: Float = 0.65f,
-    pressAnimationSpec: AnimationSpec<Float> = spring(
-        dampingRatio = Spring.DampingRatioMediumBouncy,
-        stiffness = Spring.StiffnessMedium
-    ),
-    releaseDelay: Long = 220L,
-    playPauseCornerPlaying: Dp = 24.dp,
-    playPauseCornerPaused: Dp = 36.dp,
-    colorOtherButtons: Color = MaterialTheme.colorScheme.secondaryContainer,
-    colorPlayPause: Color = MaterialTheme.colorScheme.primary,
-    tintPlayPauseIcon: Color = MaterialTheme.colorScheme.onPrimary,
-    tintOtherIcons: Color = MaterialTheme.colorScheme.onSecondaryContainer,
-    colorPreviousButton: Color = colorOtherButtons,
-    colorNextButton: Color = colorOtherButtons,
-    tintPreviousIcon: Color = tintOtherIcons,
-    tintNextIcon: Color = tintOtherIcons,
-    playPauseIconSize: Dp = 36.dp,
-    iconSize: Dp = 32.dp,
 ) {
-    val isPlaying = isPlayingProvider()
-    var lastClicked by remember { mutableStateOf<PlaybackButtonType?>(null) }
-    val latestIsPlayingProvider by rememberUpdatedState(newValue = isPlayingProvider)
-    val latestLastClicked by rememberUpdatedState(newValue = lastClicked)
-    val isPlayPauseLocked =
-        lastClicked == PlaybackButtonType.NEXT || lastClicked == PlaybackButtonType.PREVIOUS
-    var playPauseVisualState by remember { mutableStateOf(isPlaying) }
-    var pendingPlayPauseState by remember { mutableStateOf<Boolean?>(null) }
-    val hapticFeedback = LocalHapticFeedback.current
-
-    LaunchedEffect(lastClicked) {
-        if (lastClicked != null) {
-            delay(releaseDelay)
-            lastClicked = null
+    val haptic = LocalHapticFeedback.current
+    // Do not collapse and re-expand during the short buffering gap between tracks.
+    var changingTrack by remember { mutableIntStateOf(0) }
+    LaunchedEffect(changingTrack) {
+        if (changingTrack != 0) {
+            delay(220L)
+            changingTrack = 0
         }
     }
-
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) {
-            pendingPlayPauseState = true
-            return@LaunchedEffect
-        }
-        val shouldDelay = latestLastClicked != PlaybackButtonType.PLAY_PAUSE
-        if (shouldDelay) delay(releaseDelay)
-        if (!latestIsPlayingProvider()) {
-            pendingPlayPauseState = false
-        }
+    var keepOpen by remember { mutableStateOf(false) }
+    val playing = isPlaying || (changingTrack != 0 && keepOpen)
+    fun track(action: () -> Unit) {
+        keepOpen = playing
+        changingTrack++
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        action()
     }
-
-    LaunchedEffect(isPlayPauseLocked, pendingPlayPauseState) {
-        if (!isPlayPauseLocked) {
-            pendingPlayPauseState?.let {
-                playPauseVisualState = it
-                pendingPlayPauseState = null
-            }
-        }
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(height)
-    ) {
-        // Базовые веса: боковая кнопка = 1 «единица» = высота ряда (идеальный круг),
-        // центральная забирает всё оставшееся место. Считаем от реальной ширины,
-        // поэтому круги остаются кругами и на телефоне, и на планшете.
-        val rowSpacing = 6.dp
-        val innerWidth = if (constraints.hasBoundedWidth) maxWidth - rowSpacing * 2 else height * 4
-        val centerRatio = ((innerWidth - height * 2) / height).coerceAtLeast(MIN_CENTER_RATIO)
-        val sideBase = baseWeight
-        val centerBase = baseWeight * centerRatio
-
-        Row(
-            modifier = Modifier.matchParentSize(),
-            horizontalArrangement = Arrangement.spacedBy(rowSpacing),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            fun weightFor(button: PlaybackButtonType, base: Float): Float = when (lastClicked) {
-                button -> base * expansionWeight
-                null -> base
-                else -> base * compressionWeight
-            }
-
-            // --- Кнопка ПРЕДЫДУЩИЙ ТРЕК ---
-            val prevWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.PREVIOUS, sideBase),
-                animationSpec = pressAnimationSpec,
-                label = "prevWeight"
+    // Keep playback direction fixed independently of the UI language.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+            val width = maxWidth.coerceAtMost(364.dp)
+            val group = width - 96.dp
+            val showJumps = canSeek && group >= 164.dp
+            val wing = if (showJumps) ((group - 12.dp) / 4f).coerceAtLeast(48.dp) else 0.dp
+            val centerWidth = if (showJumps) group - (wing + 6.dp) * 2f else group
+            val travel = animateFloatAsState(
+                if (playing && showJumps) 1f else 0f,
+                spring(if (playing) .72f else 1f, 104f), label = "playerExpansion"
             )
-            val prevComposition by rememberLottieComposition(
-                LottieCompositionSpec.RawRes(R.raw.ic_skip_prev_anim)
-            )
-            var prevIsPlaying by remember { mutableStateOf(false) }
-            val prevProgress by animateLottieCompositionAsState(
-                composition = prevComposition,
-                isPlaying = prevIsPlaying,
-                iterations = 1,
-                speed = 1.2f,
-                restartOnPlay = true
-            )
-            LaunchedEffect(prevProgress) {
-                if (prevIsPlaying && prevProgress == 1f) prevIsPlaying = false
-            }
-            val prevCoroutine = rememberCoroutineScope()
-            Box(
-                modifier = Modifier
-                    .weight(prevWeight)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(colorPreviousButton)
-                    .clickable {
-                        lastClicked = PlaybackButtonType.PREVIOUS
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        prevCoroutine.launch { prevIsPlaying = true }
-                        onPrevious()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                LottieAnimation(
-                    composition = prevComposition,
-                    progress = { prevProgress },
-                    modifier = Modifier.size(iconSize)
-                )
-            }
-
-            // --- Кнопка PLAY/PAUSE ---
-            val playWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.PLAY_PAUSE, centerBase),
-                animationSpec = pressAnimationSpec,
-                label = "playWeight"
-            )
-            val playCorner by animateDpAsState(
-                targetValue = if (playPauseVisualState) playPauseCornerPlaying else playPauseCornerPaused,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "playCorner"
-            )
-            val playIconBounce = remember { Animatable(1f) }
-            val playCoroutine = rememberCoroutineScope()
-            Box(
-                modifier = Modifier
-                    .weight(playWeight)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(playCorner))
-                    .background(colorPlayPause)
-                    .clickable {
-                        lastClicked = PlaybackButtonType.PLAY_PAUSE
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        playCoroutine.launch {
-                            playIconBounce.snapTo(0.6f)
-                            playIconBounce.animateTo(1.2f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
-                            playIconBounce.animateTo(1f, spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow))
-                        }
-                        onPlayPause()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Crossfade(
-                    targetState = playPauseVisualState,
-                    animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                    label = "playPauseCrossfade"
-                ) { playing ->
-                    Icon(
-                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (playing) "Пауза" else "Воспроизведение",
-                        tint = tintPlayPauseIcon,
-                        modifier = Modifier
-                            .size(playPauseIconSize)
-                            .graphicsLayer {
-                                scaleX = playIconBounce.value
-                                scaleY = playIconBounce.value
-                            }
-                    )
+            val active = animateFloatAsState(if (playing) 1f else 0f,
+                spring(.86f, 430f), label = "playerMorph")
+            val play = remember { MutableInteractionSource() }
+            val replay = remember { MutableInteractionSource() }
+            val forward = remember { MutableInteractionSource() }
+            val centerPress = pressAmount(play)
+            val leftPress = pressAmount(replay)
+            val rightPress = pressAmount(forward)
+            val frame = remember(wing, centerWidth, playingCorner, primary, secondary, showJumps) {
+                derivedStateOf {
+                    val t = if (showJumps) travel.value.coerceIn(0f, 1.05f) else 0f
+                    val morph = active.value.coerceIn(0f, 1f)
+                    val pressed = centerPress.value
+                    val left = leftPress.value
+                    val right = rightPress.value
+                    val cx = (left - right) * 4f
+                    val w = centerWidth.value + pressed * 9f - (left + right) * 8f
+                    val r = 37f + (playingCorner - 37f) * morph
+                    val center = PlayerLens(cx, w, 74f + 6f * pressed,
+                        (r - pressed * (r - 14f)).coerceAtMost(w * .5f))
+                    val distance = (centerWidth.value + wing.value) / 2f + 6f
+                    fun side(sign: Float, down: Float): PlayerLens {
+                        val scale = (t / .66f).coerceAtMost(1f)
+                        val span = (wing.value + down * 8f - pressed * 5f) * scale
+                        return PlayerLens(sign * (distance + pressed * 2.5f - down * 4f) * t,
+                            span, (74f + 6f * down) * scale, span * (.5f - .26f * down))
+                    }
+                    PlayerLenses(center, side(-1f, left), side(1f, right),
+                        48f * (4f * t * (1f - t)).coerceIn(0f, 1f),
+                        lerp(secondary, primary, morph), secondary)
                 }
             }
 
-            // --- Кнопка СЛЕДУЮЩИЙ ТРЕК ---
-            val nextWeight by animateFloatAsState(
-                targetValue = weightFor(PlaybackButtonType.NEXT, sideBase),
-                animationSpec = pressAnimationSpec,
-                label = "nextWeight"
-            )
-            val nextComposition by rememberLottieComposition(
-                LottieCompositionSpec.RawRes(R.raw.ic_skip_next_anim)
-            )
-            var nextIsPlaying by remember { mutableStateOf(false) }
-            val nextProgress by animateLottieCompositionAsState(
-                composition = nextComposition,
-                isPlaying = nextIsPlaying,
-                iterations = 1,
-                speed = 1.2f,
-                restartOnPlay = true
-            )
-            LaunchedEffect(nextProgress) {
-                if (nextIsPlaying && nextProgress == 1f) nextIsPlaying = false
-            }
-            val nextCoroutine = rememberCoroutineScope()
-            Box(
-                modifier = Modifier
-                    .weight(nextWeight)
-                    .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(colorNextButton)
-                    .clickable {
-                        lastClicked = PlaybackButtonType.NEXT
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        nextCoroutine.launch { nextIsPlaying = true }
-                        onNext()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                LottieAnimation(
-                    composition = nextComposition,
-                    progress = { nextProgress },
-                    modifier = Modifier.size(iconSize)
-                )
+            Box(Modifier.width(width).fillMaxHeight().playerGlass(backdrop) { frame.value },
+                contentAlignment = Alignment.Center) {
+                TrackKey(Icons.Rounded.SkipPrevious, "Предыдущий трек", Modifier.align(Alignment.CenterStart)) {
+                    track(onPrevious)
+                }
+                TrackKey(Icons.Rounded.SkipNext, "Следующий трек", Modifier.align(Alignment.CenterEnd)) {
+                    track(onNext)
+                }
+                if (showJumps) {
+                    val visible by remember { derivedStateOf { travel.value > .80f } }
+                    if (visible) {
+                        val gap = (centerWidth + wing) / 2f + 6.dp
+                        fun Modifier.jump(sign: Float) = offset(x = gap * sign).width(wing)
+                            .graphicsLayer {
+                                alpha = ((travel.value - .80f) * 5f).coerceIn(0f, 1f)
+                                val lens = if (sign < 0f) frame.value.replay else frame.value.forward
+                                translationX = (lens.x - gap.value * sign) * density
+                            }
+                        LensKey(Modifier.jump(-1f), replay, "Назад на 10 секунд", { onJump(-10_000L) }) {
+                            Icon(Icons.Rounded.Replay10, null, Modifier.size(28.dp), tint = onSecondary)
+                        }
+                        LensKey(Modifier.jump(1f), forward, "Вперёд на 10 секунд", { onJump(10_000L) }) {
+                            Icon(Icons.Rounded.Forward10, null, Modifier.size(28.dp), tint = onSecondary)
+                        }
+                    }
+                }
+                LensKey(Modifier.width(centerWidth).graphicsLayer {
+                    translationX = frame.value.play.x * density
+                }, play, if (playing) "Пауза" else "Воспроизведение", {
+                    changingTrack = 0
+                    onPlayPause()
+                }) {
+                    Crossfade(playing, animationSpec = tween(175), label = "playGlyph") { pause ->
+                        Icon(if (pause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
+                            Modifier.size(40.dp).graphicsLayer {
+                                scaleX = 1f - centerPress.value * .12f
+                                scaleY = scaleX
+                            }, tint = if (pause) onPrimary else onSecondary)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun pressAmount(source: MutableInteractionSource): State<Float> {
+    val down by source.collectIsPressedAsState()
+    return animateFloatAsState(if (down) 1f else 0f, spring(.74f, 650f), label = "press")
+}
+
+@Composable
+private fun LensKey(
+    modifier: Modifier,
+    source: MutableInteractionSource,
+    description: String,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(modifier.height(74.dp).semantics { contentDescription = description }
+        .clickable(interactionSource = source, indication = null, role = Role.Button) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }, contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
+private fun TrackKey(icon: ImageVector, label: String, modifier: Modifier, action: () -> Unit) {
+    IconButton(onClick = action, modifier = modifier.size(48.dp).clip(CircleShape)) {
+        Icon(icon, label, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurface)
     }
 }

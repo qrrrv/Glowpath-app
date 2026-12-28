@@ -42,6 +42,7 @@ jobs:
             app/build/reports/settings-preview/
             app/build/reports/dock-preview/
             app/build/reports/header-preview/
+            app/build/reports/player-preview/
           if-no-files-found: ignore
 
       - name: Build signed Release + Debug APK
