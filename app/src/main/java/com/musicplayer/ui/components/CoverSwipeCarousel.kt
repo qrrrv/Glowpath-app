@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,7 +37,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import com.musicplayer.ui.screens.AlbumSleeve
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.size.Size as CoilSize
@@ -50,7 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /** Что нужно знать карусели про один трек: его id и обложку. */
-data class CoverItem(val songId: Long, val artUri: Uri?, val title: String = "")
+data class CoverItem(val songId: Long, val artUri: Uri?)
 
 /**
  * Карусель обложек со свайпом влево/вправо. Повторяет анимацию из LatentJam:
@@ -354,11 +355,21 @@ private fun CoverCard(
             .border(1.5.dp, c.accentMuted.copy(alpha = 0.3f), shape),
         contentAlignment = Alignment.Center
     ) {
-        OptimizedAlbumArt(
-            uri = item.artUri, title = item.title,
-            modifier = Modifier.fillMaxSize(), targetSize = CoilSize(640, 640),
-            fallback = remember(item.title) { AlbumSleeve(item.title) },
-        )
+        if (item.artUri != null) {
+            OptimizedAlbumArt(
+                uri = item.artUri,
+                title = "",
+                modifier = Modifier.fillMaxSize(),
+                targetSize = CoilSize(640, 640)
+            )
+        } else {
+            Icon(
+                painterResource(instrumentIconRes(item.songId)),
+                contentDescription = null,
+                tint = c.accentMuted,
+                modifier = Modifier.size(80.dp)
+            )
+        }
     }
 }
 

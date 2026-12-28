@@ -28,16 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import com.musicplayer.data.PlayerSettings
-import dev.liquiddroid.portable.RuneBackdrop
-import dev.liquiddroid.portable.rememberRuneBackdrop
-import dev.liquiddroid.portable.runeSource
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +74,9 @@ import com.musicplayer.data.toTimeString
 import com.musicplayer.ui.components.*
 import com.musicplayer.ui.components.instrumentIconRes
 import com.musicplayer.ui.theme.*
+import dev.liquiddroid.portable.RuneBackdrop
+import dev.liquiddroid.portable.rememberRuneBackdrop
+import dev.liquiddroid.portable.runeSource
 import androidx.compose.ui.util.lerp as lerpFloat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -142,14 +136,16 @@ fun PlayerScreen(
     val nextSong = remember(song!!.id, positionPastRestart, songs, settings, bridgeQueueUris, queueRevision) {
         viewModel.playerNeighbour(forward = true)
     }
-    val previousCover = previousSong?.let { CoverItem(it.id, customArtMap[it.id] ?: it.albumArtUri, it.album.ifBlank { it.title }) }
-    val nextCover = nextSong?.let { CoverItem(it.id, customArtMap[it.id] ?: it.albumArtUri, it.album.ifBlank { it.title }) }
+    val previousCover = previousSong?.let { CoverItem(it.id, customArtMap[it.id] ?: it.albumArtUri) }
+    val nextCover = nextSong?.let { CoverItem(it.id, customArtMap[it.id] ?: it.albumArtUri) }
 
     // Match OuterTune's player background: keep the previous gradient visible
     // while the next artwork is decoded, then crossfade the complete gradient.
     var artworkGradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
     LaunchedEffect(artworkUri) {
-        artworkGradientColors = artworkUri?.let { SongColorCache.getGradientColors(context, it) }.orEmpty()
+        artworkUri?.let { uri ->
+            artworkGradientColors = SongColorCache.getGradientColors(context, uri)
+        }
     }
     val density = LocalDensity.current
     val artworkCornerPx = with(density) { LocalAppStyle.current.cardCornerRadius.coerceIn(8f, 64f).dp.toPx() }
@@ -162,7 +158,7 @@ fun PlayerScreen(
     var queueTop by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
     var queueExpanded by remember { mutableStateOf(false) }
     val artworkLayer = rememberGraphicsLayer()
-    val backdrop = rememberRuneBackdrop()
+    val buttonBackdrop = rememberRuneBackdrop()
 
     // Полёт обложки «центр экрана → капсула шапки» при включении текста песни и обратно.
     // Включение: пружина «всасывает» обложку в капсулу, текст проявляется уже после того,
@@ -257,9 +253,20 @@ fun PlayerScreen(
                 clip = true
                 alpha = (progress / 0.18f).coerceIn(0f, 1f)
                 shadowElevation = 10.dp.toPx() * (1f - progress)
-            }
+            }.runeSource(buttonBackdrop)
         ) {
-            PlayerArtworkBackdrop(backdrop, artworkUri, song!!.album.ifBlank { song!!.title }, artworkGradientColors)
+            Box(Modifier.fillMaxSize()
+                .background(c.surfaceColorAtElevation(NavigationBarDefaults.Elevation)))
+            AnimatedContent(
+                targetState = artworkGradientColors,
+                transitionSpec = { fadeIn(tween(1000)).togetherWith(fadeOut(tween(1000))) },
+                label = "playerArtworkGradient"
+            ) { colors ->
+                if (colors.size >= 2) {
+                    Box(Modifier.fillMaxSize()
+                        .background(Brush.verticalGradient(colors), alpha = 0.4f))
+                }
+            }
         }
 
         // Keep layout coordinates stationary. Move the drawing, so measurements and
@@ -288,7 +295,7 @@ fun PlayerScreen(
                     viewModel, customArtUri, previousCover, nextCover, requestClose,
                     onLyricsClick, { showTrackSettings = true }, doFlipNext, doFlipPrev,
                     swipeProgress, expandedFraction, artworkModifier, lyricsModifier,
-                    songButtons, lyricsFlight.value, { capsuleSlotBounds = it }, onArtistClick, backdrop
+                    songButtons, lyricsFlight.value, { capsuleSlotBounds = it }, onArtistClick, buttonBackdrop
                 )
             } else {
                 PlayerQueueHost(
@@ -304,7 +311,7 @@ fun PlayerScreen(
                         viewModel, customArtUri, previousCover, nextCover, requestClose,
                         onLyricsClick, { showTrackSettings = true }, doFlipNext, doFlipPrev,
                         swipeProgress, expandedFraction, queueSlots, artworkModifier, lyricsModifier,
-                        songButtons, lyricsFlight.value, { capsuleSlotBounds = it }, onArtistClick, backdrop
+                        songButtons, lyricsFlight.value, { capsuleSlotBounds = it }, onArtistClick, buttonBackdrop
                     )
                 }
             }
@@ -432,48 +439,7 @@ private fun Modifier.bleedHorizontally(amount: androidx.compose.ui.unit.Dp): Mod
         }
     }
 
-/** One downsampled album image supplies both the backdrop and the refracted controls. */
-@Composable
-internal fun PlayerArtworkBackdrop(
-    backdrop: RuneBackdrop, artwork: Uri?, title: String, gradient: List<Color>,
-) {
-    val c = MaterialTheme.colorScheme
-    val surface = c.surfaceColorAtElevation(NavigationBarDefaults.Elevation)
-    val wash by animateColorAsState(
-        gradient.firstOrNull() ?: c.primary, tween(700), label = "ambientTint"
-    )
-    Box(Modifier.fillMaxSize().runeSource(backdrop).background(surface)) {
-        Crossfade(artwork to title, animationSpec = tween(600), label = "playerArtwork") { (uri, name) ->
-            OptimizedAlbumArt(
-                uri = uri, title = name, targetSize = CoilSize(192, 192),
-                fallback = remember(name) { AlbumSleeve(name) },
-                // Blur a quarter-size layer. Upscale its result, never the main artwork.
-                modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
-                    val w = constraints.maxWidth
-                    val h = constraints.maxHeight
-                    val image = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(
-                        (w + 3) / 4, (h + 3) / 4))
-                    layout(w, h) {
-                        image.placeWithLayer(0, 0) {
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = 4f
-                            scaleY = 4f
-                        }
-                    }
-                }.blur(2.dp)
-            )
-        }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to surface.copy(.65f),
-            .33f to lerpColor(surface, wash, .20f).copy(.52f),
-            .62f to surface.copy(.85f),
-            .79f to lerpColor(surface, wash, .12f).copy(.62f),
-            1f to surface.copy(.90f),
-        )))
-    }
-}
-
-internal data class SongButtonColors(
+private data class SongButtonColors(
     val playContainer: Color,
     val onPlayContainer: Color,
     val otherContainer: Color,
@@ -501,7 +467,7 @@ private fun contrastIconOn(container: Color): Color =
  * Акцент — светлый цвет песни; подложки — его затемнённые варианты, чтобы кнопки
  * читались на фоне, который сам и окрашен этим градиентом.
  */
-internal fun deriveSongButtonColors(gradient: List<Color>): SongButtonColors? {
+private fun deriveSongButtonColors(gradient: List<Color>): SongButtonColors? {
     if (gradient.isEmpty()) return null
     val bright = gradient.first()
     val dark = gradient.last()
@@ -593,7 +559,7 @@ private fun PortraitPlayerContent(
     lyricsFlight: Float = 0f,
     onCapsuleSlotPositioned: (Rect) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    backdrop: RuneBackdrop,
+    buttonBackdrop: RuneBackdrop,
 ) {
     // Booming: кнопка «Текст» плавно меняет обложку на текст песни (alpha 1→0 / 0→1, 350 мс).
     // Текст проявляется только после того, как обложка ушла из центра, и гаснет
@@ -634,8 +600,7 @@ private fun PortraitPlayerContent(
             alpha = topReveal
             translationY = lerpFloat((-18).dp.toPx(), 0f, topReveal)
         }) {
-            PlayerHeader(
-                backdrop = backdrop,
+            TopBar(
                 onBack = onBack,
                 onSettingsClick = onSettingsClick,
                 swipeProgress = swipeProgress,
@@ -670,20 +635,12 @@ private fun PortraitPlayerContent(
             translationY = contentOffset
         }) {
             SongMetaSection(song, viewModel, onArtistClick)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
             ProgressSection(duration, isPlaying, viewModel, songButtons)
-            Spacer(Modifier.height(10.dp))
-            PlayerTransport(
-                backdrop, isPlaying, duration, songButtons,
-                onPrevious = onSwipePrev, onNext = onSwipeNext, onPlayPause = viewModel::togglePlayPause,
-                position = { viewModel.currentPosition.value }, onSeek = viewModel::seekTo,
-            )
+            Spacer(Modifier.height(16.dp))
+            ControlsSection(buttonBackdrop, isPlaying, viewModel, songButtons)
             Spacer(Modifier.height(8.dp))
-            PlayerModes(
-                backdrop, settings, isFavourite, songButtons,
-                onShuffle = viewModel::toggleShuffle, onRepeat = viewModel::toggleRepeat,
-                onFavourite = { viewModel.toggleFavourite(song.id) }, onLyricsToggle = toggleLyrics,
-            )
+            BottomToggleRow(settings, isFavourite, viewModel, song.id, songButtons, onLyricsToggle = toggleLyrics)
             Spacer(Modifier.height(8.dp))
             queueSlots.nextUp()
             Spacer(Modifier.height(6.dp))
@@ -705,7 +662,7 @@ private fun LandscapePlayerContent(
     lyricsFlight: Float = 0f,
     onCapsuleSlotPositioned: (Rect) -> Unit = {},
     onArtistClick: (String) -> Unit = {},
-    backdrop: RuneBackdrop,
+    buttonBackdrop: RuneBackdrop,
 ) {
     // Booming: кнопка «Текст» плавно меняет обложку на текст песни (alpha 1→0 / 0→1, 350 мс).
     // Текст проявляется только после того, как обложка ушла из центра, и гаснет
@@ -739,8 +696,7 @@ private fun LandscapePlayerContent(
                 alpha = sideReveal
                 translationY = lerpFloat((-14).dp.toPx(), 0f, sideReveal)
             }) {
-                PlayerHeader(
-                    backdrop = backdrop,
+                TopBar(
                     onBack = onBack,
                     onSettingsClick = onSettingsClick,
                     swipeProgress = swipeProgress,
@@ -773,23 +729,14 @@ private fun LandscapePlayerContent(
         }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
             SongMetaSection(song, viewModel, onArtistClick)
             ProgressSection(duration, isPlaying, viewModel, songButtons)
-            PlayerTransport(
-                backdrop, isPlaying, duration, songButtons,
-                onPrevious = onSwipePrev, onNext = onSwipeNext, onPlayPause = viewModel::togglePlayPause,
-                position = { viewModel.currentPosition.value }, onSeek = viewModel::seekTo,
-            )
-            PlayerModes(
-                backdrop, settings, isFavourite, songButtons,
-                onShuffle = viewModel::toggleShuffle, onRepeat = viewModel::toggleRepeat,
-                onFavourite = { viewModel.toggleFavourite(song.id) }, onLyricsToggle = toggleLyrics,
-            )
+            ControlsSection(buttonBackdrop, isPlaying, viewModel, songButtons)
+            BottomToggleRow(settings, isFavourite, viewModel, song.id, songButtons, onLyricsToggle = toggleLyrics)
         }
     }
 }
 
 @Composable
-internal fun PlayerHeader(
-    backdrop: RuneBackdrop,
+private fun TopBar(
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     swipeProgress: Float = 0f,
@@ -801,8 +748,9 @@ internal fun PlayerHeader(
     onCapsuleSlotPositioned: ((Rect) -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
-    val tonalContainer = songButtons?.playContainer ?: c.primary
-    val onTonalContainer = c.onSurface
+    // Тот же тональный цвет, что у круглых кнопок шапки («Свернуть» и «Настройки»).
+    val tonalContainer = songButtons?.topContainer ?: c.surfaceContainerLow
+    val onTonalContainer = songButtons?.onTopContainer ?: c.onSurface
     Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         // Центр шапки: «СЕЙЧАС ИГРАЕТ» ⇄ капсула с прилетевшей обложкой.
         // Горизонтальные 56dp = зона касания кнопки (48dp) + сдвиг 4dp + запас 4dp —
@@ -816,9 +764,7 @@ internal fun PlayerHeader(
                 enter = fadeIn(tween(200)) + slideInVertically { -it / 2 },
                 exit = fadeOut(tween(200)) + slideOutVertically { -it / 2 },
             ) {
-                Text("СЕЙЧАС ИГРАЕТ", color = c.onSurface, fontFamily = LocalAppFontFamily.current,
-                    fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.25.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("СЕЙЧАС ИГРАЕТ", color = c.textDisabled, fontFamily = LocalAppFontFamily.current, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.1f.sp)
             }
             // Капсула-«док»: сюда прилетает обложка (см. полёт в PlayerScreen), здесь —
             // мини-обложка и краткий текст альбома. Тап возвращает обложку в центр.
@@ -829,9 +775,9 @@ internal fun PlayerHeader(
             ) {
                 Row(
                     modifier = Modifier
-                        .height(44.dp)
-                        .libraryGlass(backdrop, tonalContainer)
-                        .clip(CircleShape)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(tonalContainer.copy(alpha = 0.75f))
                         .clickable(onClick = onLyricsClose)
                         .padding(start = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -847,8 +793,7 @@ internal fun PlayerHeader(
                         OptimizedAlbumArt(
                             uri = capsuleArt,
                             title = capsuleTitle,
-                            modifier = Modifier.fillMaxSize(),
-                            fallback = remember(capsuleTitle) { AlbumSleeve(capsuleTitle) }
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -866,32 +811,28 @@ internal fun PlayerHeader(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        // Круглые кнопки 40dp лежат в зоне касания 48dp, поэтому визуально они на 4dp внутри
+        // колонки. Сдвигаем на эти 4dp наружу, чтобы край кнопки совпадал с краем обложки.
+        Box(Modifier.offset(x = (-4).dp)) {
             AnimatedBackButton(
-                backdrop = backdrop, onBack = onBack, containerColor = tonalContainer,
-                iconColor = onTonalContainer, swipeProgress = swipeProgress,
+                onBack = onBack,
+                containerColor = tonalContainer,
+                iconColor = onTonalContainer,
+                swipeProgress = swipeProgress
             )
-            PlayerHeaderKey(backdrop, tonalContainer, "Настройки трека", onSettingsClick) {
-                Icon(Icons.Rounded.Tune, null, tint = onTonalContainer)
+        }
+        Box(Modifier.offset(x = 4.dp)) {
+            FilledIconButton(
+                onSettingsClick,
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = tonalContainer,
+                    contentColor = onTonalContainer
+                )
+            ) {
+                Icon(Icons.Rounded.Tune, "Настройки трека")
             }
         }
-    }
-}
-
-@Composable
-private fun PlayerHeaderKey(
-    backdrop: RuneBackdrop, tint: Color, label: String, onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    val down by source.collectIsPressedAsState()
-    val corner by animateDpAsState(if (down) 12.dp else 20.dp, spring(.74f, 520f), label = "headerCorner")
-    Box(Modifier.size(52.dp, 48.dp)
-        .semantics { contentDescription = label }
-        .clip(RoundedCornerShape(corner))
-        .clickable(interactionSource = source, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
-        .padding(vertical = 4.dp)
-        .libraryGlass(backdrop, tint, corner = corner), contentAlignment = Alignment.Center) {
-        content()
+        }
     }
 }
 
@@ -901,7 +842,6 @@ private fun PlayerHeaderKey(
 //   • Swipe → swipeProgress (0..1) drives animation frame in real-time
 @Composable
 private fun AnimatedBackButton(
-    backdrop: RuneBackdrop,
     onBack: () -> Unit,
     containerColor: Color,
     iconColor: Color,
@@ -948,10 +888,17 @@ private fun AnimatedBackButton(
         )
     )
 
-    PlayerHeaderKey(backdrop, containerColor, "Свернуть плеер", {
-        tapAnimating = true
-        onBack()
-    }) {
+    FilledIconButton(
+        onClick = {
+            // Close screen immediately, animation plays in parallel while screen animates out
+            tapAnimating = true
+            onBack()
+        },
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = containerColor,
+            contentColor   = iconColor
+        )
+    ) {
         if (composition != null) {
             LottieAnimation(
                 composition       = composition,
@@ -960,7 +907,7 @@ private fun AnimatedBackButton(
                 dynamicProperties = dynamicProps
             )
         } else {
-            Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(26.dp), tint = iconColor)
+            Icon(Icons.Rounded.KeyboardArrowDown, "Назад", Modifier.size(26.dp))
         }
     }
 }
@@ -982,7 +929,7 @@ private fun AlbumArtSection(
     Box(contentAlignment = Alignment.BottomEnd) {
         CoverSwipeCarousel(
             modifier = artworkModifier,
-            current = CoverItem(song.id, customArtUri ?: song.albumArtUri, song.album.ifBlank { song.title }),
+            current = CoverItem(song.id, customArtUri ?: song.albumArtUri),
             previous = previousCover,
             next = nextCover,
             onSwipeNext = onSwipeNext,
@@ -1004,19 +951,12 @@ private fun SongMetaSection(
     viewModel: MusicViewModel,
     onArtistClick: (String) -> Unit = {}
 ) {
+    val c = MaterialTheme.colorScheme
     val settings by viewModel.settings.collectAsState()
     val customTitleMap  by viewModel.customTitleMap.collectAsState()
     val customArtistMap by viewModel.customArtistMap.collectAsState()
-    PlayerMetadata(song, settings, customTitleMap[song.id] ?: song.title,
-        customArtistMap[song.id] ?: song.artist, onArtistClick)
-}
-
-@Composable
-internal fun PlayerMetadata(
-    song: com.musicplayer.data.Song, settings: PlayerSettings, displayTitle: String,
-    displayArtist: String, onArtistClick: (String) -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
+    val displayTitle  = customTitleMap[song.id]  ?: song.title
+    val displayArtist = customArtistMap[song.id] ?: song.artist
     AnimatedContent(
             targetState = song.id,
             transitionSpec = {
@@ -1028,6 +968,9 @@ internal fun PlayerMetadata(
             modifier = Modifier.fillMaxWidth()
         ) { _ ->
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                val shadowModifier = if (settings.textShadowEnabled) {
+                    Modifier
+                } else Modifier
                 AutoScrollingText(
                     text = if (settings.uppercaseTitles) displayTitle.uppercase() else displayTitle,
                     style = androidx.compose.ui.text.TextStyle(
@@ -1078,18 +1021,11 @@ internal fun PlayerMetadata(
 
 @Composable
 private fun ProgressSection(duration: Long, isPlaying: Boolean, viewModel: MusicViewModel, songButtons: SongButtonColors? = null) {
-    val currentPosition by viewModel.currentPosition.collectAsState()
-    val settings by viewModel.settings.collectAsState()
-    PlayerProgress(duration, isPlaying, currentPosition, settings, songButtons, viewModel::seekTo)
-}
-
-@Composable
-internal fun PlayerProgress(
-    duration: Long, isPlaying: Boolean, currentPosition: Long, settings: PlayerSettings,
-    songButtons: SongButtonColors?, onSeek: (Long) -> Unit,
-) {
     val c = MaterialTheme.colorScheme
-    val appStyle = LocalAppStyle.current
+    // Единственное место плеера, которое подписано на тик позиции
+    val currentPosition by viewModel.currentPosition.collectAsState()
+    val appStyle = com.musicplayer.ui.theme.LocalAppStyle.current
+    val settings by viewModel.settings.collectAsState()
     val progress = if (duration > 0L) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
     // Keep dragging local to Compose. Calling seekTo() for every pointer event
     // makes MediaPlayer, transition scheduling and bridge/notification updates
@@ -1102,7 +1038,7 @@ internal fun PlayerProgress(
     val commitSeek: (Float) -> Unit = { target ->
         val safeTarget = target.coerceIn(0f, 1f)
         sliderProgress = safeTarget
-        onSeek((safeTarget * duration).toLong())
+        viewModel.seekTo((safeTarget * duration).toLong())
         isScrubbing = false
     }
     val displayedPosition = if (isScrubbing) (sliderProgress * duration).toLong() else currentPosition
@@ -1164,45 +1100,47 @@ internal fun PlayerProgress(
 }
 
 @Composable
-internal fun PlayerTransport(
-    backdrop: RuneBackdrop, isPlaying: Boolean, duration: Long, songButtons: SongButtonColors?,
-    onPrevious: () -> Unit, onNext: () -> Unit, onPlayPause: () -> Unit,
-    position: () -> Long, onSeek: (Long) -> Unit,
-) {
-    val c = MaterialTheme.colorScheme
+private fun ControlsSection(buttonBackdrop: RuneBackdrop, isPlaying: Boolean, viewModel: MusicViewModel, songButtons: SongButtonColors? = null) {
+    val appStyle = com.musicplayer.ui.theme.LocalAppStyle.current
+    // Применяем скругление кнопки из настроек темы
+    val btnCorner = appStyle.buttonCornerRadius.dp.coerceIn(4.dp, 60.dp)
+    // Центральная кнопка: при воспроизведении — мягкий squircle (≈24dp при радиусе темы 20),
+    // на паузе — ещё более скруглённая. Раньше было вдвое меньше (10dp) и углы выглядели острыми.
+    val playingCorner = (btnCorner * 1.2f).coerceIn(22.dp, 30.dp)
+    val pausedCorner = maxOf(btnCorner, playingCorner * 1.5f).coerceAtMost(60.dp)
     AnimatedPlaybackControls(
-        backdrop = backdrop,
-        isPlaying = isPlaying,
-        canSeek = duration > 0,
-        onPrevious = onPrevious, onPlayPause = onPlayPause, onNext = onNext,
-        onJump = { delta -> onSeek(jumpPosition(position(), duration, delta)) },
-        playingCorner = (LocalAppStyle.current.buttonCornerRadius * 1.1f).coerceIn(16f, 26f),
-        primary = songButtons?.playContainer ?: c.primary,
-        onPrimary = songButtons?.onPlayContainer ?: c.onPrimary,
-        secondary = songButtons?.otherContainer ?: c.primaryContainer,
-        onSecondary = songButtons?.onOtherContainer ?: c.onPrimaryContainer,
+        backdrop = buttonBackdrop,
+        isPlayingProvider = { isPlaying }, onPrevious = { viewModel.playPrevious() }, onPlayPause = { viewModel.togglePlayPause() }, onNext = { viewModel.playNext() },
+        modifier = Modifier.fillMaxWidth(), height = 80.dp, pressAnimationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
+        colorPlayPause = songButtons?.playContainer ?: MaterialTheme.colorScheme.primary,
+        tintPlayPauseIcon = songButtons?.onPlayContainer ?: MaterialTheme.colorScheme.onPrimary,
+        colorOtherButtons = songButtons?.otherContainer ?: MaterialTheme.colorScheme.secondaryContainer,
+        tintOtherIcons = songButtons?.onOtherContainer ?: MaterialTheme.colorScheme.onSecondaryContainer,
+        playPauseCornerPlaying = playingCorner, playPauseCornerPaused = pausedCorner
     )
 }
 
 @Composable
-internal fun PlayerModes(
-    backdrop: RuneBackdrop, settings: PlayerSettings, isFavourite: Boolean, songButtons: SongButtonColors?,
-    onShuffle: () -> Unit, onRepeat: () -> Unit, onFavourite: () -> Unit, onLyricsToggle: () -> Unit,
-) {
+private fun BottomToggleRow(settings: com.musicplayer.data.PlayerSettings, isFavourite: Boolean, viewModel: MusicViewModel, songId: Long, songButtons: SongButtonColors? = null, onLyricsToggle: () -> Unit = {}) {
     val c = MaterialTheme.colorScheme
     val repeatIcon = when(settings.repeatMode) { RepeatMode.NONE -> Icons.Rounded.Repeat; RepeatMode.ALL -> Icons.Rounded.Repeat; RepeatMode.ONE -> Icons.Rounded.RepeatOne }
-    val inactiveIcon = c.onSurface
-    Box(Modifier.fillMaxWidth().height(54.dp).libraryGlass(backdrop, songButtons?.playContainer ?: c.primary)) {
-        Row(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Выключенное состояние — чистые иконки без подложки (цвет как у вторичного текста плеера),
+    // цветная «таблетка» появляется только когда режим активен.
+    val inactiveIcon = c.textSecondary
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(48.dp) // без общей подложки высота 64dp не нужна — место отдано обложке
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             ToggleSegmentButton(
-                settings.shuffleEnabled, Icons.Rounded.Shuffle, "Перемешать", onShuffle,
+                settings.shuffleEnabled, Icons.Rounded.Shuffle, "Перемешать", { viewModel.toggleShuffle() },
                 songButtons?.toggleActive ?: c.primary, songButtons?.onToggleActive ?: c.onPrimary,
                 inactiveIcon,
                 Modifier.weight(1f).fillMaxHeight(), iconAnim = ToggleIconAnim.Shuffle
             )
             ToggleSegmentButton(
-                settings.repeatMode != RepeatMode.NONE, repeatIcon, "Повтор", onRepeat,
+                settings.repeatMode != RepeatMode.NONE, repeatIcon, "Повтор", { viewModel.toggleRepeat() },
                 songButtons?.toggleActive ?: c.secondary, songButtons?.onToggleActive ?: c.onSecondary,
                 inactiveIcon,
                 Modifier.weight(1f).fillMaxHeight(), iconAnim = ToggleIconAnim.Repeat
@@ -1218,7 +1156,7 @@ internal fun PlayerModes(
                 Modifier.weight(1f).fillMaxHeight(), iconAnim = ToggleIconAnim.Lyrics
             )
             ToggleSegmentButton(
-                isFavourite, if(isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Избранное", onFavourite,
+                isFavourite, if(isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Избранное", { viewModel.toggleFavourite(songId) },
                 songButtons?.toggleActive ?: c.tertiary, songButtons?.onToggleActive ?: c.onTertiary,
                 inactiveIcon,
                 Modifier.weight(1f).fillMaxHeight(), iconAnim = ToggleIconAnim.Favorite
