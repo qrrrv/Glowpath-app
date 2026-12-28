@@ -765,6 +765,7 @@ private fun RootTabsPager(
                 when (rootRouteOrder[page]) {
                     "home" -> HomeScreen(
                         viewModel = viewModel,
+                        isActive = pagerState.currentPage == page,
                         onSongClick = onSongClick,
                         onSettingsClick = onSettingsClick,
                     )

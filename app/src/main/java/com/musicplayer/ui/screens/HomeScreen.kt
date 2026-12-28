@@ -216,6 +216,7 @@ fun HomeScreen(
     viewModel: MusicViewModel,
     onSongClick: (Song) -> Unit,
     onSettingsClick: () -> Unit,
+    isActive: Boolean = true,
 ) {
     val c = MaterialTheme.colorScheme
     val songs           by viewModel.songs.collectAsState()
@@ -229,7 +230,7 @@ fun HomeScreen(
     val topBar          by viewModel.topBarSettings.collectAsState()
     val glassMenu       = rememberLiquidGlassMenuState()
     val headerBackdrop  = rememberRuneBackdrop()
-    var showMenu        by glassMenu::expanded
+    LaunchedEffect(isActive) { if (!isActive) glassMenu.dismiss() }
     var showSortSheet   by remember { mutableStateOf(false) }
     var searchQuery     by rememberSaveable { mutableStateOf("") }
     var isSearching     by rememberSaveable { mutableStateOf(false) }
@@ -433,7 +434,7 @@ fun HomeScreen(
                 onSearchQueryChange = { searchQuery = it },
                 onSearchFocusChange = { focused ->
                     if (focused) {
-                        showMenu = false
+                        glassMenu.dismiss()
                         isSearching = true
                     } else if (searchQuery.isBlank()) {
                         isSearching = false
@@ -620,6 +621,7 @@ fun HomeScreen(
     // Liquid Glass меню «Медиатеки»: растёт из кнопки «…» в шапке
     LiquidGlassMenu(
         state = glassMenu,
+        backdrop = headerBackdrop,
         fontFamily = LocalAppFontFamily.current,
         items = listOf(
             GlassMenuItem("Добавить файл", icon = Icons.Rounded.Add) {

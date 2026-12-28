@@ -84,7 +84,13 @@ private class SourceNode(private var backdrop: RuneBackdrop) :
 
     override fun ContentDrawScope.draw() {
         val source = backdrop.layer
-        if (source == null || size.isEmpty() || !drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+        // An auxiliary View.draw(Canvas(bitmap)) must not detach the live hardware
+        // source. The next frame may reuse its display list without drawing this node.
+        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+            drawContent()
+            return
+        }
+        if (source == null || size.isEmpty()) {
             clear()
             drawContent()
             return

@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.liquiddroid.portable.GlassSample
 import dev.liquiddroid.portable.RuneBackdrop
@@ -40,6 +41,7 @@ internal fun Modifier.libraryGlass(
     tint: Color,
     prominent: Boolean = false,
     focused: Boolean = false,
+    corner: Dp? = null,
 ): Modifier {
     val surface = MaterialTheme.colorScheme.surface
     val accent = MaterialTheme.colorScheme.primary
@@ -53,7 +55,8 @@ internal fun Modifier.libraryGlass(
     }
     return onGloballyPositioned { origin = it.positionInWindow() }.drawWithCache {
         val dark = surface.luminance() < .5f
-        val radius = CornerRadius(size.minDimension * .5f)
+        val half = size.minDimension * .5f
+        val radius = CornerRadius(corner?.toPx()?.coerceIn(0f, half) ?: half)
         val shape = Path().apply { addRoundRect(RoundRect(size.toRect(), radius)) }
         val grid = GlassSample(size.width, size.height, 5.dp.toPx())
         val page = obtainGraphicsLayer().apply {
@@ -61,6 +64,7 @@ internal fun Modifier.libraryGlass(
             if (lens != null) {
                 lens.setFloatUniform("extent", size.width / grid.step, size.height / grid.step)
                 lens.setFloatUniform("pad", grid.pad.toFloat())
+                lens.setFloatUniform("corner", radius.x / grid.step)
                 lens.setFloatUniform("unitPx", density / grid.step)
                 renderEffect = RenderEffect.createChainEffect(
                     RenderEffect.createRuntimeShaderEffect(lens, "scene"),
@@ -73,6 +77,7 @@ internal fun Modifier.libraryGlass(
         val coating = when {
             prominent -> .88f
             focused -> .86f
+            corner != null -> .80f
             dark -> .66f
             else -> .73f
         }
@@ -135,11 +140,12 @@ uniform shader scene;
 uniform float2 extent;
 uniform float pad;
 uniform float unitPx;
+uniform float corner;
 
 half4 main(float2 p) {
     float2 s = extent * 0.5;
     float2 v = p - pad - s;
-    float r = min(s.x, s.y);
+    float r = min(corner, min(s.x, s.y));
     v -= clamp(v, r - s, s - r);
     float len = length(v);
     float2 normal = v / max(len, 0.001);

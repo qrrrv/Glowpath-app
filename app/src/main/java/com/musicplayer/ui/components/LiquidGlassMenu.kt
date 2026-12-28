@@ -1,70 +1,43 @@
 package com.musicplayer.ui.components
 
-import android.view.Gravity
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.liquidglass.GlassMaterial
-import com.example.liquidglass.LiquidGlassView
-import kotlin.math.min
-import kotlin.math.roundToInt
-
-// ───────────────────────── state / модель ─────────────────────────
+import androidx.compose.ui.unit.*
+import dev.liquiddroid.portable.RuneBackdrop
 
 @Stable
 class LiquidGlassMenuState {
@@ -95,244 +68,79 @@ data class GlassMenuItem(
     val onClick: () -> Unit,
 )
 
-private fun GlassMenuItem.heightDp(): Int =
-    (if (subtitle != null) 60 else 48) + (if (dividerAbove) 9 else 0)
-
-private class GlassHolder {
-    var glass: LiquidGlassView? = null
-    var content: ViewGroup? = null
-}
-
-// ───────────────────────── само меню ─────────────────────────
-
-/**
- * Liquid Glass меню, которое вырастает из кнопки с [liquidGlassAnchor].
- *
- * ВАЖНО: само стекло (LiquidGlassView) добавляется НЕ внутрь Compose, а в android.R.id.content
- * рядом с ComposeView экрана — как «соседний» View поверх него. Если положить стекло внутрь
- * Compose, оно пытается снять «скриншот» слоя Compose, который в этот момент сам рисуется, и
- * приложение падает (IllegalStateException: Recording currently in progress).
- */
+/** Sample the library layer only. Recording the whole Android root here would include the dock. */
 @Composable
 fun LiquidGlassMenu(
     state: LiquidGlassMenuState,
+    backdrop: RuneBackdrop,
     items: List<GlassMenuItem>,
     modifier: Modifier = Modifier,
     menuWidth: Dp = 250.dp,
     cornerRadius: Dp = 28.dp,
     fontFamily: FontFamily? = null,
 ) {
-    val density = LocalDensity.current
-    val hostView = LocalView.current
-    val progress = remember { Animatable(0f) }
-    var overLight by remember { mutableStateOf(true) }
-    val itemsState = rememberUpdatedState(items)
-    val fontState = rememberUpdatedState(fontFamily)
-    val holder = remember { GlassHolder() }
-
-    // Открытие: пружина с перелётом (капля «выстреливает» и оседает).
-    // Закрытие: плавное схлопывание обратно в кнопку.
-    LaunchedEffect(state.expanded) {
-        if (state.expanded) {
-            progress.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 300f))
-        } else {
-            progress.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
-        }
-    }
-    BackHandler(enabled = state.expanded) { state.dismiss() }
-
-    val p = progress.value
+    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val anchor = state.anchor
-    val visible = (state.expanded || p > 0.001f) && anchor != Rect.Zero
-    if (!visible) return
-
-    // Прозрачная подложка: тап вне меню закрывает его
-    Box(
-        modifier
-            .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { state.dismiss() } }
-    )
-
-    // Создаём стекло и кладём его в content Activity ПОВЕРХ ComposeView
-    DisposableEffect(hostView) {
-        val content = hostView.rootView.findViewById<ViewGroup>(android.R.id.content)
-        if (content == null) {
-            onDispose { }
-        } else {
-            // Фон = прямой ребёнок content, внутри которого живёт Compose (сосед стекла, не предок)
-            var backdrop: View = hostView
-            while (backdrop.parent is View && backdrop.parent !== content) {
-                backdrop = backdrop.parent as View
-            }
-
-            val glass = LiquidGlassView(hostView.context)
-            glass.backdropSource = backdrop
-            glass.enableDynamicBackground = true   // ОБЯЗАТЕЛЬНО: стекло двигается
-            glass.material = GlassMaterial.REGULAR
-            glass.bevelWidth = with(density) { 22.dp.toPx() }
-            glass.refractionHeight = with(density) { 14.dp.toPx() }
-            glass.refractionFalloff = 2f
-            glass.dispersionStrength = 0.08f
-            glass.enableSensorHighlight = true
-            glass.enableAdaptiveTint = true
-            glass.setGlassTint(android.graphics.Color.WHITE, 0.18f)
-            glass.enablePressEffect = false
-            glass.collectFrameStats = false
-            // слушатель вызывается во время отрисовки — состояние Compose меняем отложенно
-            glass.glassAppearanceListener = { isOverLight -> glass.post { overLight = isOverLight } }
-
-            // Контент кладём ВНУТРЬ стекла — так он не попадает в захват фона
-            val composeContent = ComposeView(hostView.context).apply {
-                setViewCompositionStrategy(
-                    ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
-                )
-                setContent {
-                    MenuContent(
-                        items = { itemsState.value },
-                        progress = { progress.value },
-                        overLight = { overLight },
-                        fontFamily = { fontState.value },
-                        width = menuWidth,
-                        onItemClick = { item ->
-                            state.dismiss()
-                            item.onClick()
-                        },
-                    )
-                }
-            }
-            glass.addView(
-                composeContent,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                )
-            )
-
-            content.addView(
-                glass,
-                FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.START)
-            )
-            holder.glass = glass
-            holder.content = content
-
-            onDispose {
-                content.removeView(glass)
-                holder.glass = null
-                holder.content = null
-            }
-        }
-    }
-
-    // Каждый кадр анимации: ставим позицию, размер и скругление «капли»
-    SideEffect {
-        val glass = holder.glass ?: return@SideEffect
-        val content = holder.content ?: return@SideEffect
-
-        val menuWpx = with(density) { menuWidth.toPx() }
-        val menuHpx = with(density) { (items.sumOf { it.heightDp() } + 16).dp.toPx() }
-        val menuRadius = with(density) { cornerRadius.toPx() }
-        val btnRadius = min(anchor.width, anchor.height) / 2f
-
-        // Правый верхний угол закреплён на кнопке
-        val wPx = (anchor.width + (menuWpx - anchor.width) * p).coerceAtLeast(1f)
-        val hPx = (anchor.height + (menuHpx - anchor.height) * p).coerceAtLeast(1f)
-        val leftPx = anchor.right - wPx
-        val rPx = btnRadius + (menuRadius - btnRadius) * p.coerceIn(0f, 1f)
-
-        // Координаты Compose-корня → координаты content
-        val hostPos = IntArray(2)
-        val contentPos = IntArray(2)
-        hostView.getLocationOnScreen(hostPos)
-        content.getLocationOnScreen(contentPos)
-        val offX = hostPos[0] - contentPos[0]
-        val offY = hostPos[1] - contentPos[1]
-
-        val lp = glass.layoutParams as FrameLayout.LayoutParams
-        val w = wPx.roundToInt()
-        val h = hPx.roundToInt()
-        if (lp.width != w || lp.height != h) {
-            lp.width = w
-            lp.height = h
-            glass.layoutParams = lp
-        }
-        glass.translationX = offX + leftPx
-        glass.translationY = offY + anchor.top
-        glass.cornerRadius = rPx
-    }
-}
-
-// ───────────────────────── содержимое ─────────────────────────
-
-@Composable
-private fun MenuContent(
-    items: () -> List<GlassMenuItem>,
-    progress: () -> Float,
-    overLight: () -> Boolean,
-    fontFamily: () -> FontFamily?,
-    width: Dp,
-    onItemClick: (GlassMenuItem) -> Unit,
-) {
-    val fg = if (overLight()) Color(0xFF111111) else Color.White
-    val font = fontFamily()
-    val list = items()
-    val height = (list.sumOf { it.heightDp() } + 16).dp
-
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier
-                .align(Alignment.TopEnd)
-                // фиксированный размер: текст не переполз, пока капля растёт
-                .requiredSize(width, height)
-                .graphicsLayer {
-                    // как на видео: контент проявляется из размытия
-                    val t = ((progress() - 0.35f) / 0.5f).coerceIn(0f, 1f)
-                    alpha = t
-                    val blur = (1f - t) * 14.dp.toPx()
-                    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur) else null
-                }
-                .padding(vertical = 8.dp)
-        ) {
-            list.forEach { item ->
-                if (item.dividerAbove) {
-                    Box(
-                        Modifier
-                            .padding(vertical = 4.dp, horizontal = 16.dp)
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(fg.copy(alpha = 0.15f))
-                    )
-                }
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val pressBg by animateColorAsState(
-                    targetValue = if (pressed) fg.copy(alpha = 0.14f) else Color.Transparent,
-                    animationSpec = tween(120),
-                    label = "glass item press"
-                )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        // отступ от краёв + скругление: подсветка не торчит за форму стекла
-                        .padding(horizontal = 8.dp)
-                        .height(if (item.subtitle != null) 60.dp else 48.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(pressBg)
-                        .clickable(interactionSource = interaction, indication = null) {
-                            onItemClick(item)
-                        }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (item.icon != null) {
-                        Icon(item.icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-                    } else {
-                        Spacer(Modifier.size(20.dp))
+    val shown = state.expanded && !anchor.isEmpty
+    BackHandler(enabled = shown, onBack = state::dismiss)
+    val pivot = TransformOrigin(if (rtl) .1f else .9f, .14f)
+    AnimatedVisibility(
+        visible = shown,
+        enter = EnterTransition.None, exit = ExitTransition.None,
+        label = "Library menu",
+        modifier = modifier.fillMaxSize(),
+    ) {
+        // Keep the outside tap layer stationary. The menu alone grows out of its anchor.
+        val reveal = Modifier.animateEnterExit(
+            enter = scaleIn(spring(.73f, 410f), initialScale = .2f, transformOrigin = pivot) + fadeIn(tween(100)),
+            exit = scaleOut(tween(175), targetScale = .22f, transformOrigin = pivot) + fadeOut(tween(140)),
+        )
+        Box(Modifier.fillMaxSize().pointerInput(state) {
+            detectTapGestures { state.dismiss() }
+        })
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .onGloballyPositioned { origin = it.positionInRoot() }) {
+            val density = LocalDensity.current
+            val width = minOf(maxWidth, menuWidth + 64.dp * (density.fontScale - 1f).coerceIn(0f, 1f))
+            val top = with(density) { (anchor.top - origin.y).toDp() }
+                .coerceIn(0.dp, (maxHeight - 170.dp).coerceAtLeast(0.dp))
+            val left = with(density) { ((if (rtl) anchor.left else anchor.right) - origin.x).toDp() } -
+                if (rtl) 0.dp else width
+            Column(
+                Modifier.align(AbsoluteAlignment.TopLeft)
+                    .absoluteOffset { IntOffset(left.coerceIn(0.dp, maxWidth - width).roundToPx(), top.roundToPx()) }
+                    .width(width).heightIn(max = maxHeight - top).then(reveal)
+                    .testTag("library_menu").semantics {
+                        paneTitle = "Меню медиатеки"
+                        dismiss { state.dismiss(); true }
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(item.title, color = fg, fontSize = 16.sp, fontWeight = FontWeight.Medium, fontFamily = font)
-                        if (item.subtitle != null) {
-                            Text(item.subtitle, color = fg.copy(alpha = 0.6f), fontSize = 12.sp, fontFamily = font)
+                    .libraryGlass(backdrop, colors.primary, corner = cornerRadius)
+                    .clip(RoundedCornerShape(cornerRadius))
+                    .verticalScroll(rememberScrollState()).padding(8.dp)
+            ) {
+                items.forEach { item ->
+                    if (item.dividerAbove) Spacer(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                        .height(1.dp).background(colors.onSurface.copy(.14f)))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                            .clickable(enabled = shown, role = Role.Button) {
+                                state.dismiss()
+                                item.onClick()
+                            }
+                            .heightIn(min = if (item.subtitle != null) 60.dp else 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item.icon?.let { Icon(it, null, Modifier.size(21.dp), tint = colors.onSurface) }
+                        Column {
+                            Text(item.title, color = colors.onSurface, fontSize = 16.sp, lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium, fontFamily = fontFamily)
+                            item.subtitle?.let { Text(it, color = colors.onSurfaceVariant,
+                                fontSize = 13.sp, fontFamily = fontFamily) }
                         }
                     }
                 }
